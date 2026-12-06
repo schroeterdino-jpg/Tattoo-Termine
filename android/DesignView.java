@@ -167,6 +167,7 @@ public class DesignView extends View {
             c.translate(cx, cy); c.rotate(rot); c.scale(sc, sc);
                 rand.setStrokeWidth(Ui.dp(1f) / (sc * ansicht));
                 rand.setPathEffect(null);
+                rand.setAlpha(ziehe >= 0 ? 70 : 110);
                 for (int a = 0; a < G; a++) {
                     Path zeile = new Path(), spalte = new Path();
                     for (int b = 0; b < G; b++) {
@@ -176,9 +177,21 @@ public class DesignView extends View {
                     }
                     c.drawPath(zeile, rand); c.drawPath(spalte, rand);
                 }
-                for (int i = 0; i < G * G; i++) {
-                    c.drawCircle(gitter[i * 2], gitter[i * 2 + 1], Ui.dp(8) / (sc * ansicht), fuell);
-                    c.drawCircle(gitter[i * 2], gitter[i * 2 + 1], Ui.dp(5.5f) / (sc * ansicht), punkt);
+                rand.setAlpha(255);
+                float f = sc * ansicht;
+                if (ziehe >= 0) {
+                    // nur der gezogene Punkt und sein Einflussbereich
+                    float rad = 0.22f * Math.max(motiv.getWidth(), motiv.getHeight());
+                    rand.setAlpha(150);
+                    c.drawCircle(gitter[ziehe * 2], gitter[ziehe * 2 + 1], rad, rand);
+                    rand.setAlpha(255);
+                    c.drawCircle(gitter[ziehe * 2], gitter[ziehe * 2 + 1], Ui.dp(7) / f, fuell);
+                    c.drawCircle(gitter[ziehe * 2], gitter[ziehe * 2 + 1], Ui.dp(5) / f, punkt);
+                } else {
+                    for (int i = 0; i < G * G; i++) {
+                        c.drawCircle(gitter[i * 2], gitter[i * 2 + 1], Ui.dp(4.5f) / f, fuell);
+                        c.drawCircle(gitter[i * 2], gitter[i * 2 + 1], Ui.dp(3f) / f, punkt);
+                    }
                 }
             c.restore();
         }
@@ -186,7 +199,7 @@ public class DesignView extends View {
 
     @Override protected void onDraw(Canvas c) {
         c.drawColor(0xFF120F0F);
-        ansicht = (verformen && !skizzieren) ? 0.7f : 1f;
+        ansicht = (verformen && !skizzieren) ? 0.8f : 1f;
         c.save();
         c.scale(ansicht, ansicht, getWidth() / 2f, getHeight() / 2f);
         zeichne(c, true);
@@ -209,7 +222,7 @@ public class DesignView extends View {
         MotionEvent e = MotionEvent.obtain(ev);
         if (verformen && !skizzieren) {
             Matrix m = new Matrix();
-            m.setScale(1f / 0.7f, 1f / 0.7f, getWidth() / 2f, getHeight() / 2f);
+            m.setScale(1f / 0.8f, 1f / 0.8f, getWidth() / 2f, getHeight() / 2f);
             e.transform(m);
         }
         try { return verarbeite(e); } finally { e.recycle(); }
@@ -289,6 +302,9 @@ public class DesignView extends View {
                     lx = e.getX(rest); ly = e.getY(rest); ld = 0;
                 }
                 break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                ziehe = -1; break;
             default: break;
         }
         invalidate();
