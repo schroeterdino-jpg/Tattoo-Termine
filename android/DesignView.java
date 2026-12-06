@@ -285,27 +285,19 @@ public class DesignView extends View {
         int rows = ZEILEN;
         float[] mL = new float[rows], mR = new float[rows];
         float band = h / (rows - 1f) / 2f;
-        int[] spalte = new int[w];
         for (int j = 0; j < rows; j++) {
             int yc = Math.round(h * j / (rows - 1f));
-            int y0 = Math.max(0, Math.round(yc - band * 1.5f)), y1 = Math.min(h - 1, Math.round(yc + band * 1.5f));
-            java.util.Arrays.fill(spalte, 0);
-            long summe = 0;
+            int y0 = Math.max(0, Math.round(yc - band)), y1 = Math.min(h - 1, Math.round(yc + band));
+            int links = w, rechts = -1;
             for (int y = y0; y <= y1; y++) {
                 int base = y * w;
-                for (int x = 0; x < w; x++) {
-                    int p = px[base + x];
-                    int r = (p >> 16) & 255, g = (p >> 8) & 255, bl2 = p & 255;
-                    float lum = 0.299f * r + 0.587f * g + 0.114f * bl2;
-                    if ((p >>> 24) >= 200 && lum < 175) { spalte[x]++; summe++; }
-                }
+                int a = 0;
+                while (a < w && (px[base + a] >>> 24) < 70) a++;
+                int b = w - 1;
+                while (b >= 0 && (px[base + b] >>> 24) < 70) b--;
+                if (a < links) links = a;
+                if (b > rechts) rechts = b;
             }
-            if (summe < Math.max(20, w / 10)) { mL[j] = Float.NaN; mR[j] = Float.NaN; continue; }
-            long lim = Math.max(1, summe * 15 / 1000), acc = 0;
-            int links = 0, rechts = w - 1;
-            for (int x = 0; x < w; x++) { acc += spalte[x]; if (acc >= lim) { links = x; break; } }
-            acc = 0;
-            for (int x = w - 1; x >= 0; x--) { acc += spalte[x]; if (acc >= lim) { rechts = x; break; } }
             if (rechts - links < w * 0.05f) { mL[j] = Float.NaN; mR[j] = Float.NaN; }
             else { mL[j] = links - w / 2f; mR[j] = rechts - w / 2f; }
         }
@@ -319,10 +311,6 @@ public class DesignView extends View {
             else if (lo >= 0) { mL[j] = mL[lo]; mR[j] = mR[lo]; }
             else if (hi < rows) { mL[j] = mL[hi]; mR[j] = mR[hi]; }
             else { mL[j] = -w / 2f; mR[j] = w / 2f; }
-        }
-        for (int pass = 0; pass < 2; pass++) {
-            float[] gl = mL.clone(), gR = mR.clone();
-            for (int j = 1; j < rows - 1; j++) { mL[j] = (gl[j - 1] + gl[j] + gl[j + 1]) / 3f; mR[j] = (gR[j - 1] + gR[j] + gR[j + 1]) / 3f; }
         }
         gc = SP; gr = rows;
         for (int j = 0; j < rows; j++) {
