@@ -68,7 +68,8 @@ public class MainActivity extends Activity {
     static final String REPO = "schroeterdino-jpg/Tattoo-Termine";
     static final String FP = "de.schroeter.stichtag.fp";
     static final String WA_STANDARD = "Hallo {name}, ich erinnere dich an deinen Tattoo-Termin am {datum} um {zeit} Uhr. Bis dahin! 🖤";
-    static final int R_FOTO = 1, R_GALERIE = 2, R_ARM_GAL = 3, R_ARM_CAM = 4, R_MOTIV = 5;
+    static final int R_FOTO = 1, R_GALERIE = 2, R_ARM_GAL = 3, R_ARM_CAM = 4, R_MOTIV = 5, R_MOTIV_PLUS = 6;
+    DesignView aktDv;
 
     FrameLayout inhalt;
     LinearLayout navLeiste;
@@ -797,6 +798,17 @@ public class MainActivity extends Activity {
             });
         } else if (req == R_ARM_CAM) {
             tab = 2; navMarkieren(); tabDesign();
+        } else if (req == R_MOTIV_PLUS && data != null && data.getData() != null) {
+            final Uri u = data.getData();
+            bg.execute(() -> {
+                File f = designDatei("extra.png");
+                final boolean ok = importiere(u, f, true, 1600);
+                final Bitmap b = ok ? laden(f, 1400) : null;
+                runOnUiThread(() -> {
+                    if (b != null && aktDv != null) { aktDv.teilHinzu(b); toast("Motiv hinzugefügt"); }
+                    else toast("Bild konnte nicht gelesen werden");
+                });
+            });
         } else if (req == R_MOTIV && data != null && data.getData() != null) {
             motivImportieren(data.getData());
         }
@@ -1015,6 +1027,7 @@ public class MainActivity extends Activity {
 
     void editorBauen(Bitmap arm, Bitmap motiv, boolean leer) {
         final DesignView dv = new DesignView(this);
+        aktDv = dv;
         dv.setzen(arm, motiv);
         LinearLayout w = new LinearLayout(this);
         w.setOrientation(LinearLayout.VERTICAL);
@@ -1063,6 +1076,11 @@ public class MainActivity extends Activity {
         final TextView skizze = knopf(this, "Skizzieren", PN, LN, TX, 13);
         final TextView sch = knopf(this, "Ausschneiden", PN, LN, TX, 13);
         final TextView tl = knopf(this, "Teil löschen", PN, LN, EM2, 13);
+        final TextView plus = knopf(this, "+ Motiv", PN, LN, TX, 13);
+        plus.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("image/*");
+            startActivityForResult(Intent.createChooser(i, "Weiteres Motiv wählen"), R_MOTIV_PLUS);
+        });
         final String NORMAL = "ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN";
         dv.rueck = text -> runOnUiThread(() -> {
             hinweis.setText(text);
@@ -1115,7 +1133,7 @@ public class MainActivity extends Activity {
         });
         boolean ohneMotiv = leer || motiv == null;
         LinearLayout sz = new LinearLayout(this);
-        if (!ohneMotiv) { sz.addView(weiss, weight(1f, -2, 3)); sz.addView(verf, weight(1f, -2, 3)); }
+        if (!ohneMotiv) { sz.addView(weiss, weight(1f, -2, 3)); sz.addView(verf, weight(1f, -2, 3)); sz.addView(plus, weight(1f, -2, 3)); }
         LinearLayout sz2 = new LinearLayout(this);
         if (!ohneMotiv) { sz2.addView(sch, weight(1f, -2, 3)); sz2.addView(tl, weight(1f, -2, 3)); }
         sz2.addView(skizze, weight(1f, -2, 3));
