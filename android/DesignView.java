@@ -320,6 +320,19 @@ public class DesignView extends View {
         meld("TEIL AUSGESCHNITTEN \u00B7 JETZT EINZELN VERSCHIEBEN");
     }
 
+    /** Weiteres Motiv als eigenes Teil in die Mitte des Fotos legen. */
+    void teilHinzu(Bitmap b) {
+        Teil t = new Teil();
+        t.orig = b.copy(Bitmap.Config.ARGB_8888, true);
+        t.anzeige = anzeigeVon(t.orig);
+        t.gitterNeu();
+        t.sc = Math.min(bildR.width() * 0.4f / t.orig.getWidth(), bildR.height() * 0.4f / t.orig.getHeight());
+        t.cx = bildR.centerX(); t.cy = bildR.centerY();
+        teile.add(t);
+        sel = teile.size() - 1;
+        invalidate();
+    }
+
     /** Loescht das gewaehlte Teil (nur wenn mehr als eines da ist). */
     boolean teilLoeschen() {
         if (teile.size() < 2) return false;
