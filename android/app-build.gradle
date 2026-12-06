@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'de.schroeter.stichtag'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'de.schroeter.stichtag'
+        minSdk 29
+        targetSdk 34
+        versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+        versionName '1.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+    }
+
+    signingConfigs {
+        stichtag {
+            storeFile file('stichtag.jks')
+            storePassword 'stichtag'
+            keyAlias 'stichtag'
+            keyPassword 'stichtag'
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.stichtag
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Nur fuer das sichere Teilen und Aufnehmen von Fotos (FileProvider)
+    implementation 'androidx.core:core:1.12.0'
+}

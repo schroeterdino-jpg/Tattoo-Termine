@@ -1,0 +1,1245 @@
+package de.schroeter.stichtag;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.DatePickerDialog;
+import android.app.Dialog;
+import android.app.DownloadManager;
+import android.app.TimePickerDialog;
+import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.media.ExifInterface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.util.LruCache;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.core.content.FileProvider;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import static de.schroeter.stichtag.Ui.*;
+
+public class MainActivity extends Activity {
+    static final String REPO = "schroeterdino-jpg/Tattoo-Termine";
+    static final String FP = "de.schroeter.stichtag.fp";
+    static final String WA_STANDARD = "Hallo {name}, ich erinnere dich an deinen Tattoo-Termin am {datum} um {zeit} Uhr. Bis dahin! 🖤";
+    static final int R_FOTO = 1, R_GALERIE = 2, R_ARM_GAL = 3, R_ARM_CAM = 4, R_MOTIV = 5;
+
+    FrameLayout inhalt;
+    LinearLayout navLeiste;
+    final TextView[] navText = new TextView[4];
+    final View[] navDorn = new View[4];
+    int tab = 0;
+    Runnable zurueck;
+    long gewaehlterTag;
+    long designTermin = 0;
+    SharedPreferences sp;
+    final ExecutorService bg = Executors.newFixedThreadPool(3);
+    LruCache<String, Bitmap> cache;
+    String updUrl;
+    TextView bUpd;
+    long downloadId = -1;
+    BroadcastReceiver downloadFertig;
+
+    interface MitId { void los(long id); }
+
+    // ------------------------------------------------------------------ Start
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        Ui.init(this);
+        Store.init(this);
+        sp = getSharedPreferences("stichtag", MODE_PRIVATE);
+        cache = new LruCache<String, Bitmap>((int) (Runtime.getRuntime().maxMemory() / 1024 / 8)) {
+            @Override protected int sizeOf(String k, Bitmap v) { return v.getByteCount() / 1024; }
+        };
+        Window w = getWindow();
+        w.setStatusBarColor(BG);
+        w.setNavigationBarColor(0xFF0E0E0F);
+        gewaehlterTag = tagStart(System.currentTimeMillis());
+
+        LinearLayout wurzel = new LinearLayout(this);
+        wurzel.setOrientation(LinearLayout.VERTICAL);
+        wurzel.setBackgroundColor(BG);
+        inhalt = new FrameLayout(this);
+        wurzel.addView(inhalt, new LinearLayout.LayoutParams(-1, 0, 1f));
+        navLeiste = new LinearLayout(this);
+        navLeiste.setBackgroundColor(0xFF0E0E0F);
+        String[] namen = {"Termine", "Kunden", "Design", "Mehr"};
+        for (int i = 0; i < 4; i++) {
+            final int n = i;
+            LinearLayout z = new LinearLayout(this);
+            z.setOrientation(LinearLayout.VERTICAL);
+            z.setGravity(Gravity.CENTER_HORIZONTAL);
+            View dorn = new View(this) {
+                @Override protected void onDraw(Canvas c) {
+                    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); p.setColor(EM);
+                    Path pa = new Path(); pa.moveTo(0, 0); pa.lineTo(getWidth(), 0); pa.lineTo(getWidth() / 2f, getHeight()); pa.close();
+                    c.drawPath(pa, p);
+                }
+            };
+            navDorn[i] = dorn;
+            z.addView(dorn, new LinearLayout.LayoutParams(dp(26), dp(7)));
+            TextView t = tv(this, namen[i].toUpperCase(), 13, GR, true);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, dp(15), 0, dp(17));
+            t.setMaxLines(1);
+            navText[i] = t;
+            z.addView(t, new LinearLayout.LayoutParams(-1, -2));
+            z.setOnClickListener(v -> tabZeigen(n));
+            navLeiste.addView(z, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        wurzel.addView(navLeiste, new LinearLayout.LayoutParams(-1, -2));
+        setContentView(wurzel);
+        tabZeigen(0);
+        if (!importAusIntent(getIntent())) appUpdateSuchen(false);
+    }
+
+    @Override
+    protected void onNewIntent(Intent in) {
+        super.onNewIntent(in);
+        setIntent(in);
+        importAusIntent(in);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (zurueck != null) { Runnable r = zurueck; zurueck = null; r.run(); }
+        else if (tab != 0) tabZeigen(0);
+        else super.onBackPressed();
+    }
+
+    boolean importAusIntent(Intent in) {
+        if (in == null || !Intent.ACTION_SEND.equals(in.getAction()) || in.getType() == null || !in.getType().startsWith("image/")) return false;
+        final Uri u = in.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (u == null) return false;
+        motivImportieren(u);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ Hilfen
+    void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+
+    static Calendar kal(long ms) { Calendar c = Calendar.getInstance(); c.setTimeInMillis(ms); return c; }
+
+    static long tagStart(long ms) {
+        Calendar c = kal(ms);
+        c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
+    }
+
+    static long tagPlus(long start, int n) { Calendar c = kal(start); c.add(Calendar.DAY_OF_MONTH, n); return c.getTimeInMillis(); }
+
+    static String fmt(String muster, long ms) { return new SimpleDateFormat(muster, Locale.GERMAN).format(new Date(ms)); }
+
+    static String eur(double v) {
+        if (Math.abs(v - Math.round(v)) < 0.005) return String.format(Locale.GERMAN, "%d €", Math.round(v));
+        return String.format(Locale.GERMAN, "%.2f €", v);
+    }
+
+    static String dauerText(int min) {
+        if (min % 60 == 0) return (min / 60) + " Std.";
+        if (min < 60) return min + " Min.";
+        return String.format(Locale.GERMAN, "%.1f Std.", min / 60f);
+    }
+
+    static double zahl(String s) {
+        try { return Double.parseDouble(s.trim().replace(',', '.')); } catch (Throwable t) { return 0; }
+    }
+
+    View raum(int h) { View v = new View(this); v.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(h))); return v; }
+
+    LinearLayout.LayoutParams lp(int w, int h, int l, int t, int r, int b) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h);
+        p.setMargins(dp(l), dp(t), dp(r), dp(b));
+        return p;
+    }
+
+    /** Spalte mit Kopf: kleine rote Zeile, grosse Ueberschrift, feine Linie. */
+    LinearLayout spalte(String klein, String titel) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(20), dp(26), dp(20), dp(24));
+        c.addView(tv(this, klein.toUpperCase(), 12, EM, true));
+        TextView t = tv(this, titel, 36, TX, true);
+        t.setPadding(0, dp(6), 0, dp(12));
+        c.addView(t);
+        View l = new View(this); l.setBackgroundColor(LN);
+        c.addView(l, new LinearLayout.LayoutParams(-1, dp(1)));
+        c.addView(raum(16));
+        return c;
+    }
+
+    View alsSeite(LinearLayout c) {
+        ScrollView s = new ScrollView(this);
+        s.setFillViewport(true);
+        s.setVerticalScrollBarEnabled(false);
+        s.addView(c, new ViewGroup.LayoutParams(-1, -2));
+        return s;
+    }
+
+    View mitPlus(View seite, final Runnable los) {
+        FrameLayout f = new FrameLayout(this);
+        f.addView(seite, new FrameLayout.LayoutParams(-1, -1));
+        TextView p = tv(this, "+", 38, TX, true);
+        p.setGravity(Gravity.CENTER);
+        p.setBackground(Ui.voll(EM));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(68), dp(68), Gravity.BOTTOM | Gravity.END);
+        lp.setMargins(0, 0, dp(20), dp(20));
+        p.setOnClickListener(v -> los.run());
+        f.addView(p, lp);
+        return f;
+    }
+
+    void zeige(View v, boolean mitNav) {
+        inhalt.removeAllViews();
+        inhalt.addView(v, new FrameLayout.LayoutParams(-1, -1));
+        navLeiste.setVisibility(mitNav ? View.VISIBLE : View.GONE);
+    }
+
+    void navMarkieren() {
+        for (int i = 0; i < 4; i++) {
+            navText[i].setTextColor(i == tab ? TX : GR);
+            navDorn[i].setVisibility(i == tab ? View.VISIBLE : View.INVISIBLE);
+        }
+    }
+
+    void tabZeigen(int n) {
+        tab = n; zurueck = null; navMarkieren();
+        if (n == 0) tabTermine();
+        else if (n == 1) tabKunden();
+        else if (n == 2) tabDesign();
+        else tabMehr();
+    }
+
+    EditText eingabe(String hint, String wert, int typ) {
+        EditText e = new EditText(this);
+        e.setHint(hint); e.setText(wert);
+        e.setTextColor(TX); e.setHintTextColor(0xFF5C5752);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
+        e.setInputType(typ);
+        e.setBackground(Ui.feld());
+        e.setPadding(dp(14), dp(13), dp(14), dp(13));
+        return e;
+    }
+
+    void feld(LinearLayout c, String label, View e) {
+        TextView l = tv(this, label.toUpperCase(), 11, GR, true);
+        c.addView(l, lp(-2, -2, 2, 14, 0, 6));
+        c.addView(e, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    TextView feldKnopf(String text) {
+        TextView t = tv(this, text, 17, TX, false);
+        t.setBackground(Ui.feld());
+        t.setPadding(dp(14), dp(14), dp(14), dp(14));
+        t.setClickable(true);
+        return t;
+    }
+
+    AlertDialog.Builder dialog() { return new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert); }
+
+    // ------------------------------------------------------------------ Bilder
+    static Bitmap laden(File f, int max) {
+        try {
+            BitmapFactoryHelper h = new BitmapFactoryHelper();
+            return h.lade(f, max);
+        } catch (Throwable t) { return null; }
+    }
+
+    static class BitmapFactoryHelper {
+        Bitmap lade(File f, int max) throws Exception {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+            int s = 1;
+            while (o.outWidth / (s * 2) >= max || o.outHeight / (s * 2) >= max) s *= 2;
+            o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = s;
+            Bitmap b = android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+            if (b == null) return null;
+            int grad = 0;
+            try {
+                int ori = new ExifInterface(f.getAbsolutePath()).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1);
+                if (ori == ExifInterface.ORIENTATION_ROTATE_90) grad = 90;
+                else if (ori == ExifInterface.ORIENTATION_ROTATE_180) grad = 180;
+                else if (ori == ExifInterface.ORIENTATION_ROTATE_270) grad = 270;
+            } catch (Throwable ignored) { }
+            if (grad != 0) {
+                Matrix m = new Matrix(); m.postRotate(grad);
+                b = Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
+            }
+            return b;
+        }
+    }
+
+    void bild(final ImageView v, final File f, final int px) {
+        final String key = f.getAbsolutePath() + "#" + px + "#" + f.lastModified();
+        Bitmap b = cache.get(key);
+        v.setTag(key);
+        if (b != null) { v.setImageBitmap(b); return; }
+        v.setImageDrawable(null);
+        bg.execute(() -> {
+            final Bitmap r = laden(f, px);
+            if (r == null) return;
+            cache.put(key, r);
+            runOnUiThread(() -> { if (key.equals(v.getTag())) v.setImageBitmap(r); });
+        });
+    }
+
+    /** Bild aus Galerie in eine eigene Datei kopieren (verkleinert, richtig gedreht). */
+    boolean importiere(Uri u, File ziel, boolean png, int max) {
+        try {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            try (InputStream in = getContentResolver().openInputStream(u)) { android.graphics.BitmapFactory.decodeStream(in, null, o); }
+            int s = 1;
+            while (o.outWidth / (s * 2) >= max || o.outHeight / (s * 2) >= max) s *= 2;
+            o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = s;
+            Bitmap b;
+            try (InputStream in = getContentResolver().openInputStream(u)) { b = android.graphics.BitmapFactory.decodeStream(in, null, o); }
+            if (b == null) return false;
+            int grad = 0;
+            try (InputStream in = getContentResolver().openInputStream(u)) {
+                int ori = new ExifInterface(in).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1);
+                if (ori == ExifInterface.ORIENTATION_ROTATE_90) grad = 90;
+                else if (ori == ExifInterface.ORIENTATION_ROTATE_180) grad = 180;
+                else if (ori == ExifInterface.ORIENTATION_ROTATE_270) grad = 270;
+            } catch (Throwable ignored) { }
+            if (grad != 0) {
+                Matrix m = new Matrix(); m.postRotate(grad);
+                b = Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
+            }
+            try (FileOutputStream out = new FileOutputStream(ziel)) {
+                b.compress(png ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG, 92, out);
+            }
+            return true;
+        } catch (Throwable t) { return false; }
+    }
+
+    File designDatei(String name) { return new File(new File(Store.dir, "design"), name); }
+
+    Uri fpUri(File f) { return FileProvider.getUriForFile(this, FP, f); }
+
+    // ------------------------------------------------------------------ Termine
+    void tabTermine() {
+        final long tag = gewaehlterTag;
+        LinearLayout c = spalte(fmt("EEEE, d. MMMM", tag), "Termine");
+
+        LinearLayout nav = new LinearLayout(this);
+        nav.setGravity(Gravity.CENTER_VERTICAL);
+        TextView zu = knopf(this, "‹", PN, LN, TX, 20);
+        TextView vor = knopf(this, "›", PN, LN, TX, 20);
+        TextView dat = knopf(this, "Datum wählen", PN, LN, EM2, 13);
+        zu.setOnClickListener(v -> { gewaehlterTag = tagPlus(tag, -7); tabTermine(); });
+        vor.setOnClickListener(v -> { gewaehlterTag = tagPlus(tag, 7); tabTermine(); });
+        dat.setOnClickListener(v -> {
+            Calendar k = kal(tag);
+            new DatePickerDialog(this, android.R.style.Theme_DeviceDefault_Dialog_Alert, (dp, y, m, d) -> {
+                Calendar n = Calendar.getInstance(); n.set(y, m, d, 0, 0, 0); n.set(Calendar.MILLISECOND, 0);
+                gewaehlterTag = n.getTimeInMillis(); tabTermine();
+            }, k.get(Calendar.YEAR), k.get(Calendar.MONTH), k.get(Calendar.DAY_OF_MONTH)).show();
+        });
+        nav.addView(zu, new LinearLayout.LayoutParams(dp(54), dp(48)));
+        nav.addView(dat, weight(1f, 48, 8));
+        nav.addView(vor, new LinearLayout.LayoutParams(dp(54), dp(48)));
+        c.addView(nav, new LinearLayout.LayoutParams(-1, -2));
+        c.addView(raum(12));
+
+        // Wochenleiste
+        Calendar k = kal(tag);
+        int diff = (k.get(Calendar.DAY_OF_WEEK) + 5) % 7; // Montag = 0
+        long mo = tagPlus(tag, -diff);
+        LinearLayout leiste = new LinearLayout(this);
+        String[] wt = {"MO", "DI", "MI", "DO", "FR", "SA", "SO"};
+        for (int i = 0; i < 7; i++) {
+            final long d = tagPlus(mo, i);
+            boolean sel = d == tag;
+            boolean hat = !Store.termine(d, tagPlus(d, 1)).isEmpty();
+            LinearLayout z = new LinearLayout(this);
+            z.setOrientation(LinearLayout.VERTICAL);
+            z.setGravity(Gravity.CENTER);
+            z.setPadding(0, dp(10), 0, dp(10));
+            z.setBackground(sel ? Ui.voll(EM) : new Ui.Cut(PN, LN, 1, 8));
+            z.addView(tv(this, wt[i], 11, sel ? TX : GR, true));
+            TextView n = tv(this, String.valueOf(kal(d).get(Calendar.DAY_OF_MONTH)), 19, TX, true);
+            n.setPadding(0, dp(4), 0, dp(2));
+            z.addView(n);
+            z.addView(tv(this, hat ? "●" : " ", 8, sel ? TX : EM2, false));
+            z.setOnClickListener(v -> { gewaehlterTag = d; tabTermine(); });
+            leiste.addView(z, weight(1f, -2, 2));
+        }
+        c.addView(leiste, new LinearLayout.LayoutParams(-1, -2));
+        c.addView(raum(18));
+
+        List<JSONObject> liste = Store.termine(tag, tagPlus(tag, 1));
+        long jetzt = System.currentTimeMillis();
+        boolean hotVergeben = false;
+        double summe = 0; int minuten = 0;
+        for (JSONObject t : liste) {
+            long ende = t.optLong("start") + t.optInt("dauer", 60) * 60000L;
+            boolean hot = !hotVergeben && ende >= jetzt;
+            if (hot) hotVergeben = true;
+            c.addView(terminKarte(t, hot), lp(-1, -2, 0, 0, 0, 12));
+            summe += t.optDouble("preis", 0); minuten += t.optInt("dauer", 60);
+        }
+        if (liste.isEmpty()) {
+            LinearLayout leer = new LinearLayout(this);
+            leer.setOrientation(LinearLayout.VERTICAL);
+            leer.setGravity(Gravity.CENTER_HORIZONTAL);
+            ImageView e = new ImageView(this);
+            e.setImageDrawable(new Ui.Tribal(0xFF2A1410));
+            leer.addView(e, new LinearLayout.LayoutParams(dp(150), dp(165)));
+            TextView t = tv(this, "Keine Termine an diesem Tag", 16, GR, false);
+            t.setPadding(0, dp(12), 0, 0);
+            leer.addView(t);
+            c.addView(leer, lp(-1, -2, 0, 30, 0, 0));
+        } else {
+            LinearLayout s = new LinearLayout(this);
+            s.setGravity(Gravity.CENTER_VERTICAL);
+            s.setPadding(dp(16), dp(14), dp(16), dp(14));
+            s.setBackground(Ui.karte());
+            LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL);
+            l.addView(tv(this, "HEUTE ZUSAMMEN".replace("HEUTE", tag == tagStart(jetzt) ? "HEUTE" : "AN DIESEM TAG"), 11, GR, true));
+            TextView sum = tv(this, eur(summe), 26, EM2, true); sum.setPadding(0, dp(4), 0, 0);
+            l.addView(sum);
+            s.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
+            s.addView(tv(this, liste.size() + (liste.size() == 1 ? " Termin" : " Termine") + " · " + dauerText(minuten), 14, GR, false));
+            c.addView(s, lp(-1, -2, 0, 4, 0, 90));
+        }
+        zeige(mitPlus(alsSeite(c), () -> terminSeite(0, tag + 10 * 3600000L, 0)), true);
+    }
+
+    LinearLayout.LayoutParams weight(float w, int hDp, int rand) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, hDp < 0 ? -2 : dp(hDp), w);
+        p.setMargins(dp(rand), 0, dp(rand), 0);
+        return p;
+    }
+
+    View terminKarte(final JSONObject t, boolean hot) {
+        LinearLayout z = new LinearLayout(this);
+        z.setGravity(Gravity.CENTER_VERTICAL);
+        z.setPadding(dp(16), dp(14), dp(16), dp(14));
+        z.setBackground(hot ? Ui.karteHot() : Ui.karte());
+        LinearLayout zeit = new LinearLayout(this); zeit.setOrientation(LinearLayout.VERTICAL);
+        zeit.addView(tv(this, fmt("HH:mm", t.optLong("start")), 24, hot ? EM2 : TX, true));
+        TextView d = tv(this, dauerText(t.optInt("dauer", 60)), 13, GR, false); d.setPadding(0, dp(4), 0, 0);
+        zeit.addView(d);
+        z.addView(zeit, new LinearLayout.LayoutParams(dp(78), -2));
+        View tr = new View(this); tr.setBackgroundColor(hot ? EM : LN);
+        z.addView(tr, lp(dp(2), dp(46), 0, 0, 14, 0));
+        LinearLayout mitte = new LinearLayout(this); mitte.setOrientation(LinearLayout.VERTICAL);
+        TextView n = tv(this, Store.kundenName(t), 19, TX, true); n.setMaxLines(1); n.setEllipsize(TextUtils.TruncateAt.END);
+        mitte.addView(n);
+        String sub = t.optString("motiv");
+        if (t.optString("stelle").length() > 0) sub += (sub.length() > 0 ? " · " : "") + t.optString("stelle");
+        TextView s = tv(this, sub.length() > 0 ? sub : "Kein Motiv eingetragen", 14, GR, false); s.setMaxLines(1); s.setEllipsize(TextUtils.TruncateAt.END);
+        s.setPadding(0, dp(4), 0, 0);
+        mitte.addView(s);
+        z.addView(mitte, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (t.optDouble("preis", 0) > 0) z.addView(tv(this, eur(t.optDouble("preis")), 17, EM2, true));
+        z.setOnClickListener(v -> terminSeite(t.optLong("id"), 0, 0));
+        return z;
+    }
+
+    // ------------------------------------------------------------------ Termin ansehen / aendern
+    void terminSeite(final long id, final long vorgabeStart, final long vorKunde) {
+        final JSONObject alt = id != 0 ? Store.finde("termine", id) : null;
+        final long[] kunde = {alt != null ? alt.optLong("kundeId") : vorKunde};
+        final long[] start = {alt != null ? alt.optLong("start") : vorgabeStart};
+        zurueck = () -> tabZeigen(0);
+        LinearLayout c = spalte(id == 0 ? "Neu" : fmt("EEEE, d. MMMM", start[0]), id == 0 ? "Neuer Termin" : "Termin");
+
+        final TextView kBtn = feldKnopf("");
+        Runnable kText = () -> {
+            JSONObject k = Store.finde("kunden", kunde[0]);
+            kBtn.setText(k == null ? "Kunde wählen …" : k.optString("name"));
+            kBtn.setTextColor(k == null ? EM2 : TX);
+        };
+        kText.run();
+        kBtn.setOnClickListener(v -> kundeWaehlen(kid -> { kunde[0] = kid; kText.run(); }));
+        feld(c, "Kunde", kBtn);
+
+        LinearLayout dz = new LinearLayout(this);
+        final TextView datBtn = feldKnopf(fmt("EEE, d. MMM yyyy", start[0]));
+        final TextView zeitBtn = feldKnopf(fmt("HH:mm", start[0]) + " Uhr");
+        datBtn.setOnClickListener(v -> {
+            Calendar k = kal(start[0]);
+            new DatePickerDialog(this, android.R.style.Theme_DeviceDefault_Dialog_Alert, (dp, y, m, d) -> {
+                Calendar n = kal(start[0]); n.set(y, m, d);
+                start[0] = n.getTimeInMillis(); datBtn.setText(fmt("EEE, d. MMM yyyy", start[0]));
+            }, k.get(Calendar.YEAR), k.get(Calendar.MONTH), k.get(Calendar.DAY_OF_MONTH)).show();
+        });
+        zeitBtn.setOnClickListener(v -> {
+            Calendar k = kal(start[0]);
+            new TimePickerDialog(this, android.R.style.Theme_DeviceDefault_Dialog_Alert, (tp, h, m) -> {
+                Calendar n = kal(start[0]); n.set(Calendar.HOUR_OF_DAY, h); n.set(Calendar.MINUTE, m); n.set(Calendar.SECOND, 0);
+                start[0] = n.getTimeInMillis(); zeitBtn.setText(fmt("HH:mm", start[0]) + " Uhr");
+            }, k.get(Calendar.HOUR_OF_DAY), k.get(Calendar.MINUTE), true).show();
+        });
+        LinearLayout l1 = new LinearLayout(this); l1.setOrientation(LinearLayout.VERTICAL);
+        feld(l1, "Datum", datBtn);
+        LinearLayout l2 = new LinearLayout(this); l2.setOrientation(LinearLayout.VERTICAL);
+        feld(l2, "Uhrzeit", zeitBtn);
+        dz.addView(l1, weight(1.4f, -2, 0));
+        dz.addView(l2, lp(0, -2, 10, 0, 0, 0)); ((LinearLayout.LayoutParams) l2.getLayoutParams()).weight = 1f;
+        c.addView(dz, new LinearLayout.LayoutParams(-1, -2));
+
+        double dh = alt != null ? alt.optInt("dauer", 120) / 60.0 : 2;
+        final EditText dauer = eingabe("z. B. 2,5", String.valueOf(dh).replace(".0", "").replace('.', ','), InputType.TYPE_CLASS_TEXT | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED);
+        dauer.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        final EditText preis = eingabe("z. B. 180", alt != null && alt.optDouble("preis", 0) > 0 ? String.valueOf(alt.optDouble("preis")).replace(".0", "").replace('.', ',') : "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        final EditText motiv = eingabe("z. B. Rose, feine Linien", alt != null ? alt.optString("motiv") : "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        final EditText stelle = eingabe("z. B. Unterarm links", alt != null ? alt.optString("stelle") : "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        feld(c, "Motiv", motiv);
+        feld(c, "Körperstelle", stelle);
+        LinearLayout dp2 = new LinearLayout(this);
+        LinearLayout a = new LinearLayout(this); a.setOrientation(LinearLayout.VERTICAL); feld(a, "Dauer (Stunden)", dauer);
+        LinearLayout b = new LinearLayout(this); b.setOrientation(LinearLayout.VERTICAL); feld(b, "Preis (€)", preis);
+        dp2.addView(a, weight(1f, -2, 0));
+        dp2.addView(b, lp(0, -2, 10, 0, 0, 0)); ((LinearLayout.LayoutParams) b.getLayoutParams()).weight = 1f;
+        c.addView(dp2, new LinearLayout.LayoutParams(-1, -2));
+
+        final long[] gespeichert = {id};
+        class Sp {
+            long tu() {
+                if (kunde[0] == 0) { toast("Bitte zuerst einen Kunden wählen"); return 0; }
+                try {
+                    JSONObject t = gespeichert[0] != 0 ? Store.finde("termine", gespeichert[0]) : new JSONObject();
+                    if (gespeichert[0] == 0) { gespeichert[0] = Store.neueId(); t.put("id", gespeichert[0]); Store.arr("termine").put(t); }
+                    t.put("kundeId", kunde[0]);
+                    t.put("start", start[0]);
+                    t.put("dauer", Math.max(5, (int) Math.round(zahl(dauer.getText().toString()) * 60)));
+                    t.put("motiv", motiv.getText().toString().trim());
+                    t.put("stelle", stelle.getText().toString().trim());
+                    t.put("preis", zahl(preis.getText().toString()));
+                    for (JSONObject f : Store.fotosVonTermin(t.optLong("id"))) f.put("kundeId", kunde[0]);
+                    Store.save();
+                    gewaehlterTag = tagStart(start[0]);
+                    return gespeichert[0];
+                } catch (Throwable e) { toast("Speichern ging nicht"); return 0; }
+            }
+        }
+        final Sp sp2 = new Sp();
+
+        c.addView(raum(18));
+        TextView sBtn = knopf(this, "Speichern", EM, 0, TX, 16);
+        sBtn.setOnClickListener(v -> { if (sp2.tu() != 0) { toast("Gespeichert"); tabZeigen(0); } });
+        c.addView(sBtn, new LinearLayout.LayoutParams(-1, -2));
+        TextView wBtn = knopf(this, "WhatsApp-Erinnerung", 0, GRUEN, GRUEN, 16);
+        wBtn.setOnClickListener(v -> { long i2 = sp2.tu(); if (i2 != 0) whatsapp(Store.finde("termine", i2)); });
+        c.addView(wBtn, lp(-1, -2, 0, 12, 0, 0));
+
+        if (id != 0) {
+            TextView ft = tv(this, "FOTOS NACH DEM STECHEN", 12, EM, true);
+            c.addView(ft, lp(-2, -2, 0, 30, 0, 12));
+            c.addView(fotoGitter(Store.fotosVonTermin(id)), new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout fz = new LinearLayout(this);
+            TextView fk = knopf(this, "Foto machen", PN, LN, TX, 14);
+            fk.setOnClickListener(v -> { if (sp2.tu() != 0) fotoAufnehmen(gespeichert[0]); });
+            TextView fg = knopf(this, "Aus Galerie", PN, LN, TX, 14);
+            fg.setOnClickListener(v -> { if (sp2.tu() != 0) galerieFotos(gespeichert[0]); });
+            fz.addView(fk, weight(1f, -2, 0)); fz.addView(fg, lp(0, -2, 10, 0, 0, 0)); ((LinearLayout.LayoutParams) fg.getLayoutParams()).weight = 1f;
+            c.addView(fz, lp(-1, -2, 0, 12, 0, 0));
+
+            TextView dg = knopf(this, "Design auf Arm legen", 0, EM, EM2, 16);
+            dg.setOnClickListener(v -> { if (sp2.tu() != 0) { designTermin = gespeichert[0]; tab = 2; navMarkieren(); tabDesign(); } });
+            c.addView(dg, lp(-1, -2, 0, 22, 0, 0));
+
+            TextView del = tv(this, "Termin löschen", 14, GR, false);
+            del.setGravity(Gravity.CENTER); del.setPadding(0, dp(24), 0, dp(10));
+            del.setOnClickListener(v -> dialog().setTitle("Termin löschen?").setMessage("Der Termin und seine Fotos werden gelöscht.")
+                    .setPositiveButton("Löschen", (d, w) -> { Store.loescheTermin(id); tabZeigen(0); })
+                    .setNegativeButton("Abbrechen", null).show());
+            c.addView(del, new LinearLayout.LayoutParams(-1, -2));
+        }
+        zeige(alsSeite(c), true);
+    }
+
+    void kundeWaehlen(final MitId cb) {
+        final List<JSONObject> ks = Store.kundenSortiert();
+        String[] items = new String[ks.size() + 1];
+        items[0] = "+ Neuer Kunde";
+        for (int i = 0; i < ks.size(); i++) items[i + 1] = ks.get(i).optString("name");
+        dialog().setTitle("Kunde wählen").setItems(items, (d, w) -> {
+            if (w == 0) neuerKundeDialog(cb);
+            else cb.los(ks.get(w - 1).optLong("id"));
+        }).show();
+    }
+
+    void neuerKundeDialog(final MitId cb) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(20), dp(8), dp(20), 0);
+        final EditText n = eingabe("Name", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        final EditText t = eingabe("Handynummer (für WhatsApp)", "", InputType.TYPE_CLASS_PHONE);
+        l.addView(n, lp(-1, -2, 0, 0, 0, 10)); l.addView(t, new LinearLayout.LayoutParams(-1, -2));
+        dialog().setTitle("Neuer Kunde").setView(l).setPositiveButton("Anlegen", (d, w) -> {
+            String name = n.getText().toString().trim();
+            if (name.isEmpty()) { toast("Name fehlt"); return; }
+            try {
+                JSONObject k = new JSONObject();
+                k.put("id", Store.neueId()); k.put("name", name); k.put("tel", t.getText().toString().trim()); k.put("notiz", "");
+                Store.arr("kunden").put(k); Store.save();
+                cb.los(k.optLong("id"));
+            } catch (Throwable e) { toast("Kunde konnte nicht angelegt werden"); }
+        }).setNegativeButton("Abbrechen", null).show();
+    }
+
+    // ------------------------------------------------------------------ WhatsApp
+    static String telNormal(String tel) {
+        if (tel == null) return "";
+        String s = tel.trim().replaceAll("[^0-9+]", "");
+        if (s.startsWith("00")) s = s.substring(2);
+        else if (s.startsWith("+")) s = s.substring(1);
+        else if (s.startsWith("0")) s = "49" + s.substring(1);
+        return s.replaceAll("[^0-9]", "");
+    }
+
+    void whatsapp(JSONObject t) {
+        if (t == null) return;
+        JSONObject k = Store.finde("kunden", t.optLong("kundeId"));
+        String name = k == null ? "" : k.optString("name");
+        String vor = name.contains(" ") ? name.substring(0, name.indexOf(' ')) : name;
+        String text = sp.getString("wa", WA_STANDARD)
+                .replace("{name}", vor).replace("{datum}", fmt("EEEE, d. MMMM", t.optLong("start"))).replace("{zeit}", fmt("HH:mm", t.optLong("start")));
+        String nr = telNormal(k == null ? "" : k.optString("tel"));
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + nr + "?text=" + Uri.encode(text)));
+        try { i.setPackage("com.whatsapp"); startActivity(i); return; } catch (Throwable ignored) { }
+        try { i.setPackage("com.whatsapp.w4b"); startActivity(i); return; } catch (Throwable ignored) { }
+        try { i.setPackage(null); startActivity(i); } catch (Throwable e) { toast("WhatsApp konnte nicht geöffnet werden"); }
+    }
+
+    // ------------------------------------------------------------------ Fotos
+    View fotoGitter(List<JSONObject> fotos) {
+        LinearLayout g = new LinearLayout(this);
+        g.setOrientation(LinearLayout.VERTICAL);
+        int zelle = (getResources().getDisplayMetrics().widthPixels - dp(40) - dp(16)) / 3;
+        LinearLayout reihe = null;
+        for (int i = 0; i < fotos.size(); i++) {
+            if (i % 3 == 0) {
+                reihe = new LinearLayout(this);
+                g.addView(reihe, lp(-1, -2, 0, 0, 0, 8));
+            }
+            final JSONObject f = fotos.get(i);
+            FrameLayout fl = new FrameLayout(this);
+            ImageView iv = new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setBackgroundColor(PN);
+            fl.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+            if ("design".equals(f.optString("art"))) {
+                TextView m = tv(this, "ENTWURF", 9, TX, true);
+                m.setBackgroundColor(EM); m.setPadding(dp(5), dp(3), dp(5), dp(3));
+                fl.addView(m, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
+            }
+            bild(iv, Store.fotoDatei(f), zelle);
+            fl.setOnClickListener(v -> fotoAnsicht(f));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(zelle, zelle);
+            p.setMargins(0, 0, i % 3 == 2 ? 0 : dp(8), 0);
+            reihe.addView(fl, p);
+        }
+        if (fotos.isEmpty()) {
+            LinearLayout l = new LinearLayout(this);
+            l.setGravity(Gravity.CENTER_VERTICAL);
+            l.setPadding(dp(14), dp(14), dp(14), dp(14));
+            l.setBackground(Ui.karte());
+            ImageView e = new ImageView(this); e.setImageDrawable(new Ui.Tribal(0xFF5A1D12));
+            l.addView(e, lp(dp(34), dp(38), 0, 0, 14, 0));
+            l.addView(tv(this, "Noch keine Fotos", 15, GR, false));
+            g.addView(l, new LinearLayout.LayoutParams(-1, -2));
+        }
+        return g;
+    }
+
+    void fotoAnsicht(final JSONObject f) {
+        final Dialog d = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setBackgroundColor(0xFF000000);
+        ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        l.addView(iv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        bild(iv, Store.fotoDatei(f), 1800);
+        LinearLayout r = new LinearLayout(this);
+        r.setPadding(dp(14), dp(10), dp(14), dp(14));
+        TextView te = knopf(this, "Teilen", PN, LN, TX, 14);
+        TextView lo = knopf(this, "Löschen", PN, LN, EM2, 14);
+        TextView zu = knopf(this, "Schließen", EM, 0, TX, 14);
+        te.setOnClickListener(v -> teilen(Store.fotoDatei(f)));
+        lo.setOnClickListener(v -> dialog().setTitle("Foto löschen?").setPositiveButton("Löschen", (x, w) -> {
+            Store.loescheFoto(f.optLong("id")); d.dismiss();
+            long tid = f.optLong("terminId");
+            if (tid != 0 && Store.finde("termine", tid) != null) terminSeite(tid, 0, 0); else tabZeigen(tab);
+        }).setNegativeButton("Abbrechen", null).show());
+        zu.setOnClickListener(v -> d.dismiss());
+        r.addView(te, weight(1f, -2, 4)); r.addView(lo, weight(1f, -2, 4)); r.addView(zu, weight(1f, -2, 4));
+        l.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        d.setContentView(l);
+        d.show();
+    }
+
+    void teilen(File datei) {
+        try {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("image/jpeg");
+            i.putExtra(Intent.EXTRA_STREAM, fpUri(datei));
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(i, "Teilen"));
+        } catch (Throwable t) { toast("Teilen ging nicht"); }
+    }
+
+    void fotoEintragen(long terminId, File datei, String art) {
+        try {
+            JSONObject t = Store.finde("termine", terminId);
+            JSONObject f = new JSONObject();
+            f.put("id", Store.neueId()); f.put("terminId", terminId);
+            f.put("kundeId", t == null ? 0 : t.optLong("kundeId"));
+            f.put("datei", datei.getName()); f.put("art", art); f.put("zeit", System.currentTimeMillis());
+            Store.arr("fotos").put(f); Store.save();
+        } catch (Throwable ignored) { }
+    }
+
+    void fotoAufnehmen(long terminId) {
+        try {
+            File f = new File(new File(Store.dir, "fotos"), "f" + Store.neueId() + ".jpg");
+            sp.edit().putLong("camTermin", terminId).putString("camDatei", f.getAbsolutePath()).apply();
+            Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            i.putExtra(MediaStore.EXTRA_OUTPUT, fpUri(f));
+            i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(i, R_FOTO);
+        } catch (Throwable t) { toast("Kamera konnte nicht geöffnet werden"); }
+    }
+
+    void galerieFotos(long terminId) {
+        sp.edit().putLong("galTermin", terminId).apply();
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.setType("image/*");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        startActivityForResult(Intent.createChooser(i, "Fotos wählen"), R_GALERIE);
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK) return;
+        if (req == R_FOTO) {
+            final long tid = sp.getLong("camTermin", 0);
+            File f = new File(sp.getString("camDatei", "-"));
+            if (f.exists() && f.length() > 0) { fotoEintragen(tid, f, "foto"); toast("Foto gespeichert"); }
+            if (Store.finde("termine", tid) != null) terminSeite(tid, 0, 0);
+        } else if (req == R_GALERIE) {
+            final long tid = sp.getLong("galTermin", 0);
+            final List<Uri> uris = new ArrayList<>();
+            if (data != null && data.getClipData() != null) {
+                ClipData cd = data.getClipData();
+                for (int i = 0; i < cd.getItemCount(); i++) uris.add(cd.getItemAt(i).getUri());
+            } else if (data != null && data.getData() != null) uris.add(data.getData());
+            bg.execute(() -> {
+                int n = 0;
+                for (Uri u : uris) {
+                    File f = new File(new File(Store.dir, "fotos"), "f" + Store.neueId() + ".jpg");
+                    if (importiere(u, f, false, 2600)) { fotoEintragen(tid, f, "foto"); n++; }
+                }
+                final int fertig = n;
+                runOnUiThread(() -> { toast(fertig + " Foto(s) gespeichert"); if (Store.finde("termine", tid) != null) terminSeite(tid, 0, 0); });
+            });
+        } else if (req == R_ARM_GAL && data != null && data.getData() != null) {
+            final Uri u = data.getData();
+            bg.execute(() -> {
+                final boolean ok = importiere(u, designDatei("arm.jpg"), false, 2000);
+                runOnUiThread(() -> { if (!ok) toast("Bild konnte nicht gelesen werden"); tab = 2; navMarkieren(); tabDesign(); });
+            });
+        } else if (req == R_ARM_CAM) {
+            tab = 2; navMarkieren(); tabDesign();
+        } else if (req == R_MOTIV && data != null && data.getData() != null) {
+            motivImportieren(data.getData());
+        }
+    }
+
+    void motivImportieren(final Uri u) {
+        bg.execute(() -> {
+            final boolean ok = importiere(u, designDatei("motiv.png"), true, 1600);
+            runOnUiThread(() -> {
+                toast(ok ? "Motiv übernommen" : "Bild konnte nicht gelesen werden");
+                tab = 2; navMarkieren(); tabDesign();
+            });
+        });
+    }
+
+    // ------------------------------------------------------------------ Kunden
+    void tabKunden() {
+        LinearLayout c = spalte(Store.liste("kunden").size() + " in der Kartei", "Kunden");
+        final EditText such = eingabe("Suchen …", "", InputType.TYPE_CLASS_TEXT);
+        c.addView(such, lp(-1, -2, 0, 0, 0, 14));
+        final LinearLayout liste = new LinearLayout(this);
+        liste.setOrientation(LinearLayout.VERTICAL);
+        c.addView(liste, new LinearLayout.LayoutParams(-1, -2));
+        final Runnable fuellen = () -> {
+            liste.removeAllViews();
+            String q = such.getText().toString().trim().toLowerCase(Locale.GERMAN);
+            int n = 0;
+            for (final JSONObject k : Store.kundenSortiert()) {
+                if (!q.isEmpty() && !k.optString("name").toLowerCase(Locale.GERMAN).contains(q)) continue;
+                n++;
+                LinearLayout z = new LinearLayout(this);
+                z.setGravity(Gravity.CENTER_VERTICAL);
+                z.setPadding(dp(16), dp(14), dp(16), dp(14));
+                z.setBackground(Ui.karte());
+                LinearLayout m = new LinearLayout(this); m.setOrientation(LinearLayout.VERTICAL);
+                m.addView(tv(this, k.optString("name"), 19, TX, true));
+                String tel = k.optString("tel");
+                TextView t = tv(this, tel.isEmpty() ? "Keine Nummer" : tel, 14, GR, false); t.setPadding(0, dp(4), 0, 0);
+                m.addView(t);
+                z.addView(m, new LinearLayout.LayoutParams(0, -2, 1f));
+                int an = Store.termineVonKunde(k.optLong("id")).size();
+                z.addView(tv(this, an + (an == 1 ? " Termin" : " Termine"), 14, EM2, true));
+                z.setOnClickListener(v -> kundeSeite(k.optLong("id")));
+                liste.addView(z, lp(-1, -2, 0, 0, 0, 12));
+            }
+            if (n == 0) liste.addView(tv(this, "Keine Kunden gefunden", 15, GR, false));
+        };
+        such.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c2) { }
+            public void onTextChanged(CharSequence s, int a, int b, int c2) { fuellen.run(); }
+            public void afterTextChanged(android.text.Editable e) { }
+        });
+        fuellen.run();
+        c.addView(raum(90));
+        zeige(mitPlus(alsSeite(c), () -> neuerKundeDialog(id -> kundeSeite(id))), true);
+    }
+
+    void kundeSeite(final long id) {
+        final JSONObject k = Store.finde("kunden", id);
+        if (k == null) { tabZeigen(1); return; }
+        zurueck = () -> tabZeigen(1);
+        tab = 1; navMarkieren();
+        LinearLayout c = spalte("Kunde", k.optString("name"));
+        final EditText n = eingabe("Name", k.optString("name"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        final EditText t = eingabe("Handynummer", k.optString("tel"), InputType.TYPE_CLASS_PHONE);
+        final EditText no = eingabe("Notizen (z. B. Allergien, Wünsche)", k.optString("notiz"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        no.setMinLines(3); no.setGravity(Gravity.TOP);
+        feld(c, "Name", n); feld(c, "Handynummer", t); feld(c, "Notizen", no);
+        TextView sBtn = knopf(this, "Speichern", EM, 0, TX, 16);
+        sBtn.setOnClickListener(v -> {
+            String name = n.getText().toString().trim();
+            if (name.isEmpty()) { toast("Name fehlt"); return; }
+            try { k.put("name", name); k.put("tel", t.getText().toString().trim()); k.put("notiz", no.getText().toString().trim()); Store.save(); toast("Gespeichert"); tabZeigen(1); }
+            catch (Throwable e) { toast("Speichern ging nicht"); }
+        });
+        c.addView(sBtn, lp(-1, -2, 0, 20, 0, 0));
+        TextView neu = knopf(this, "Neuer Termin für ihn", 0, EM, EM2, 15);
+        neu.setOnClickListener(v -> terminSeite(0, tagStart(System.currentTimeMillis()) + 10 * 3600000L, id));
+        c.addView(neu, lp(-1, -2, 0, 12, 0, 0));
+
+        c.addView(tv(this, "TERMINE", 12, EM, true), lp(-2, -2, 0, 28, 0, 12));
+        List<JSONObject> ts = Store.termineVonKunde(id);
+        if (ts.isEmpty()) c.addView(tv(this, "Noch keine Termine", 15, GR, false));
+        for (JSONObject tm : ts) {
+            LinearLayout z = new LinearLayout(this);
+            z.setGravity(Gravity.CENTER_VERTICAL);
+            z.setPadding(dp(16), dp(12), dp(16), dp(12));
+            z.setBackground(Ui.karte());
+            LinearLayout m = new LinearLayout(this); m.setOrientation(LinearLayout.VERTICAL);
+            m.addView(tv(this, fmt("EEE, d. MMM yyyy · HH:mm", tm.optLong("start")), 16, TX, true));
+            TextView s = tv(this, tm.optString("motiv").isEmpty() ? "Kein Motiv" : tm.optString("motiv"), 14, GR, false); s.setPadding(0, dp(3), 0, 0);
+            m.addView(s);
+            z.addView(m, new LinearLayout.LayoutParams(0, -2, 1f));
+            if (tm.optDouble("preis", 0) > 0) z.addView(tv(this, eur(tm.optDouble("preis")), 16, EM2, true));
+            final long tid = tm.optLong("id");
+            z.setOnClickListener(v -> terminSeite(tid, 0, 0));
+            c.addView(z, lp(-1, -2, 0, 0, 0, 10));
+        }
+        c.addView(tv(this, "FOTOS", 12, EM, true), lp(-2, -2, 0, 24, 0, 12));
+        c.addView(fotoGitter(Store.fotosVonKunde(id)), new LinearLayout.LayoutParams(-1, -2));
+
+        TextView del = tv(this, "Kunde löschen", 14, GR, false);
+        del.setGravity(Gravity.CENTER); del.setPadding(0, dp(28), 0, dp(10));
+        del.setOnClickListener(v -> dialog().setTitle("Kunde löschen?").setMessage("Der Kunde, seine Termine und alle Fotos werden gelöscht.")
+                .setPositiveButton("Löschen", (d, w) -> { Store.loescheKunde(id); tabZeigen(1); })
+                .setNegativeButton("Abbrechen", null).show());
+        c.addView(del, new LinearLayout.LayoutParams(-1, -2));
+        zeige(alsSeite(c), true);
+    }
+
+    // ------------------------------------------------------------------ Design
+    void tabDesign() {
+        zurueck = null;
+        LinearLayout c = spalte("Entwurf auf die Haut", "Design");
+        c.addView(tv(this, "Motiv aus Gemini speichern oder dort auf „Teilen“ → Stichtag tippen. Dann ein Foto vom Arm dazu.", 14, GR, false), lp(-1, -2, 0, 0, 0, 16));
+
+        // 1 Armfoto
+        c.addView(schritt("1  ·  Foto vom Arm", designDatei("arm.jpg"), false,
+                "Foto machen", () -> {
+                    try {
+                        sp.edit().putLong("camTermin", 0).apply();
+                        Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                        i.putExtra(MediaStore.EXTRA_OUTPUT, fpUri(designDatei("arm.jpg")));
+                        i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivityForResult(i, R_ARM_CAM);
+                    } catch (Throwable t) { toast("Kamera konnte nicht geöffnet werden"); }
+                },
+                "Aus Galerie", () -> {
+                    Intent i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("image/*");
+                    startActivityForResult(Intent.createChooser(i, "Armfoto wählen"), R_ARM_GAL);
+                }), lp(-1, -2, 0, 0, 0, 14));
+        // 2 Motiv
+        c.addView(schritt("2  ·  Motiv", designDatei("motiv.png"), true,
+                "Aus Galerie", () -> {
+                    Intent i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("image/*");
+                    startActivityForResult(Intent.createChooser(i, "Motiv wählen"), R_MOTIV);
+                }, null, null), lp(-1, -2, 0, 0, 0, 14));
+
+        // 3 Termin
+        LinearLayout z3 = new LinearLayout(this);
+        z3.setOrientation(LinearLayout.VERTICAL);
+        z3.setPadding(dp(16), dp(14), dp(16), dp(16));
+        z3.setBackground(Ui.karte());
+        z3.addView(tv(this, "3  ·  Termin (zum Ablegen)", 12, EM, true));
+        JSONObject dt = designTermin != 0 ? Store.finde("termine", designTermin) : null;
+        final TextView tb = feldKnopf(dt == null ? "Keiner – nur Bild erzeugen" : Store.kundenName(dt) + " · " + fmt("d. MMM, HH:mm", dt.optLong("start")));
+        tb.setOnClickListener(v -> terminAuswahl(id -> { designTermin = id; tabDesign(); }));
+        z3.addView(tb, lp(-1, -2, 0, 12, 0, 0));
+        c.addView(z3, lp(-1, -2, 0, 0, 0, 18));
+
+        boolean hatMotiv = designDatei("motiv.png").exists();
+        TextView los = knopf(this, "Auf den Arm legen", hatMotiv ? EM : PN, hatMotiv ? 0 : LN, hatMotiv ? TX : GR, 16);
+        los.setOnClickListener(v -> { if (designDatei("motiv.png").exists()) designEditor(false); else toast("Bitte zuerst ein Motiv wählen"); });
+        c.addView(los, new LinearLayout.LayoutParams(-1, -2));
+        TextView sk = knopf(this, "Nur skizzieren", 0, LN, TX, 15);
+        sk.setOnClickListener(v -> designEditor(true));
+        c.addView(sk, lp(-1, -2, 0, 12, 0, 0));
+        zeige(alsSeite(c), true);
+    }
+
+    View schritt(String titel, File datei, boolean motiv, String t1, final Runnable r1, String t2, final Runnable r2) {
+        LinearLayout z = new LinearLayout(this);
+        z.setOrientation(LinearLayout.VERTICAL);
+        z.setPadding(dp(16), dp(14), dp(16), dp(16));
+        z.setBackground(Ui.karte());
+        z.addView(tv(this, titel.toUpperCase(), 12, EM, true));
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout vf = new FrameLayout(this);
+        vf.setBackgroundColor(motiv ? 0xFFFFFFFF : PN);
+        ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        vf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+        if (datei.exists()) bild(iv, datei, dp(110));
+        else {
+            ImageView e = new ImageView(this); e.setImageDrawable(new Ui.Tribal(0xFF3A1810));
+            vf.setBackgroundColor(PN);
+            vf.addView(e, new FrameLayout.LayoutParams(-1, -1));
+        }
+        r.addView(vf, lp(dp(104), dp(104), 0, 12, 14, 0));
+        LinearLayout b = new LinearLayout(this); b.setOrientation(LinearLayout.VERTICAL);
+        TextView k1 = knopf(this, t1, PN, LN, TX, 14); k1.setOnClickListener(v -> r1.run());
+        b.addView(k1, new LinearLayout.LayoutParams(-1, -2));
+        if (t2 != null) {
+            TextView k2 = knopf(this, t2, PN, LN, TX, 14); k2.setOnClickListener(v -> r2.run());
+            b.addView(k2, lp(-1, -2, 0, 10, 0, 0));
+        } else if (motiv) {
+            b.addView(tv(this, "Oder aus Gemini teilen", 12, GR, false), lp(-2, -2, 2, 10, 0, 0));
+        }
+        r.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
+        z.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        return z;
+    }
+
+    void terminAuswahl(final MitId cb) {
+        long ab = tagPlus(tagStart(System.currentTimeMillis()), -3);
+        final List<JSONObject> l = Store.termine(ab, Long.MAX_VALUE);
+        final List<JSONObject> ls = l.size() > 40 ? l.subList(0, 40) : l;
+        String[] items = new String[ls.size() + 1];
+        items[0] = "Keiner";
+        for (int i = 0; i < ls.size(); i++) items[i + 1] = fmt("EEE d.M. HH:mm", ls.get(i).optLong("start")) + " · " + Store.kundenName(ls.get(i));
+        dialog().setTitle("Termin wählen").setItems(items, (d, w) -> cb.los(w == 0 ? 0 : ls.get(w - 1).optLong("id"))).show();
+    }
+
+    void designEditor(final boolean leer) {
+        zurueck = () -> { tab = 2; navMarkieren(); tabDesign(); };
+        TextView lade = tv(this, "Lade Bilder …", 16, GR, false);
+        lade.setGravity(Gravity.CENTER);
+        zeige(lade, false);
+        bg.execute(() -> {
+            final Bitmap arm = leer ? null : (designDatei("arm.jpg").exists() ? laden(designDatei("arm.jpg"), 2000) : null);
+            final Bitmap mo = leer ? null : laden(designDatei("motiv.png"), 1400);
+            runOnUiThread(() -> editorBauen(arm, mo, leer));
+        });
+    }
+
+    void editorBauen(Bitmap arm, Bitmap motiv, boolean leer) {
+        final DesignView dv = new DesignView(this);
+        dv.setzen(arm, motiv);
+        LinearLayout w = new LinearLayout(this);
+        w.setOrientation(LinearLayout.VERTICAL);
+        w.setBackgroundColor(BG);
+        LinearLayout kopf = new LinearLayout(this);
+        kopf.setGravity(Gravity.CENTER_VERTICAL);
+        kopf.setPadding(dp(20), dp(16), dp(20), dp(8));
+        LinearLayout kt = new LinearLayout(this); kt.setOrientation(LinearLayout.VERTICAL);
+        kt.addView(tv(this, (leer ? "SKIZZE" : "ZIEHEN · DREHEN · ZOOMEN"), 11, EM, true));
+        kt.addView(tv(this, "Design", 28, TX, true));
+        kopf.addView(kt, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView zu = knopf(this, "Schließen", PN, LN, TX, 13);
+        zu.setOnClickListener(v -> { if (zurueck != null) { Runnable r = zurueck; zurueck = null; r.run(); } });
+        kopf.addView(zu, new LinearLayout.LayoutParams(dp(112), -2));
+        w.addView(kopf, new LinearLayout.LayoutParams(-1, -2));
+        w.addView(dv, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        LinearLayout reg = new LinearLayout(this);
+        reg.setOrientation(LinearLayout.VERTICAL);
+        reg.setPadding(dp(20), dp(12), dp(20), dp(14));
+
+        // Durchsichtigkeit
+        LinearLayout dz = new LinearLayout(this);
+        dz.setGravity(Gravity.CENTER_VERTICAL);
+        dz.addView(tv(this, "DURCHSICHTIG", 11, GR, true));
+        SeekBar sb = new SeekBar(this);
+        sb.setMax(100); sb.setProgress(70);
+        sb.setProgressTintList(ColorStateList.valueOf(EM)); sb.setThumbTintList(ColorStateList.valueOf(TX));
+        dz.addView(sb, new LinearLayout.LayoutParams(0, -2, 1f));
+        final TextView pz = tv(this, "70 %", 14, EM2, true);
+        dz.addView(pz);
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s, int p, boolean u) { dv.deckkraft = 255 * Math.max(5, p) / 100; pz.setText(p + " %"); dv.invalidate(); }
+            public void onStartTrackingTouch(SeekBar s) { }
+            public void onStopTrackingTouch(SeekBar s) { }
+        });
+        if (leer || motiv == null) dz.setVisibility(View.GONE);
+        reg.addView(dz, new LinearLayout.LayoutParams(-1, -2));
+
+        // Schalter
+        final LinearLayout stifte = new LinearLayout(this);
+        stifte.setVisibility(View.GONE);
+        final TextView weiss = knopf(this, "Weiß ausblenden", EM, 0, TX, 13);
+        final TextView skizze = knopf(this, "Skizzieren", PN, LN, TX, 13);
+        TextView neu = knopf(this, "Neu ausrichten", PN, LN, TX, 13);
+        weiss.setOnClickListener(v -> {
+            dv.weiss(!dv.weissWeg);
+            weiss.setBackground(dv.weissWeg ? new Ui.Cut(EM, 0, 0, 12) : new Ui.Cut(PN, LN, 2, 12));
+        });
+        skizze.setOnClickListener(v -> {
+            dv.skizzieren = !dv.skizzieren;
+            skizze.setBackground(dv.skizzieren ? new Ui.Cut(EM, 0, 0, 12) : new Ui.Cut(PN, LN, 2, 12));
+            stifte.setVisibility(dv.skizzieren ? View.VISIBLE : View.GONE);
+            dv.invalidate();
+        });
+        neu.setOnClickListener(v -> dv.zurueckSetzen());
+        LinearLayout sz = new LinearLayout(this);
+        if (!(leer || motiv == null)) { sz.addView(weiss, weight(1f, -2, 3)); }
+        sz.addView(skizze, weight(1f, -2, 3));
+        if (!(leer || motiv == null)) sz.addView(neu, weight(1f, -2, 3));
+        reg.addView(sz, lp(-1, -2, 0, 10, 0, 0));
+
+        // Stift: Farben, Zurueck, Loeschen
+        int[] farben = {0xFF111111, 0xFFFFFFFF, EM};
+        for (final int f : farben) {
+            View p = new View(this);
+            p.setBackground(new Ui.Cut(f, TX, 2, 6));
+            p.setOnClickListener(v -> dv.stiftFarbe = f);
+            stifte.addView(p, lp(dp(46), dp(40), 3, 0, 10, 0));
+        }
+        TextView zr = knopf(this, "Zurück", PN, LN, TX, 13); zr.setOnClickListener(v -> dv.strichZurueck());
+        TextView lo = knopf(this, "Alles weg", PN, LN, EM2, 13); lo.setOnClickListener(v -> dv.skizzeLoeschen());
+        stifte.addView(zr, weight(1f, -2, 3)); stifte.addView(lo, weight(1f, -2, 3));
+        stifte.setGravity(Gravity.CENTER_VERTICAL);
+        reg.addView(stifte, lp(-1, -2, 0, 10, 0, 0));
+
+        // Speichern / Teilen
+        LinearLayout az = new LinearLayout(this);
+        TextView sp1 = knopf(this, "Speichern", EM, 0, TX, 16);
+        TextView wa = knopf(this, "Teilen / WhatsApp", 0, GRUEN, GRUEN, 14);
+        sp1.setOnClickListener(v -> designSpeichern(dv));
+        wa.setOnClickListener(v -> {
+            final Bitmap b = dv.rendern();
+            bg.execute(() -> {
+                try {
+                    File f = new File(getCacheDir(), "entwurf.jpg");
+                    try (FileOutputStream o = new FileOutputStream(f)) { flach(b).compress(Bitmap.CompressFormat.JPEG, 92, o); }
+                    runOnUiThread(() -> teilen(f));
+                } catch (Throwable t) { runOnUiThread(() -> toast("Teilen ging nicht")); }
+            });
+        });
+        az.addView(sp1, weight(1f, -2, 3)); az.addView(wa, weight(1.2f, -2, 3));
+        reg.addView(az, lp(-1, -2, 0, 12, 0, 0));
+        w.addView(reg, new LinearLayout.LayoutParams(-1, -2));
+        zeige(w, false);
+    }
+
+    /** JPEG kennt keine Durchsichtigkeit: auf dunklen Grund legen. */
+    static Bitmap flach(Bitmap b) {
+        Bitmap o = Bitmap.createBitmap(b.getWidth(), b.getHeight(), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(o);
+        c.drawColor(0xFF2A2321);
+        c.drawBitmap(b, 0, 0, null);
+        return o;
+    }
+
+    void designSpeichern(final DesignView dv) {
+        final Runnable los = () -> {
+            final Bitmap b = dv.rendern();
+            final long tid = designTermin;
+            bg.execute(() -> {
+                try {
+                    File f = new File(new File(Store.dir, "fotos"), "d" + Store.neueId() + ".jpg");
+                    try (FileOutputStream o = new FileOutputStream(f)) { flach(b).compress(Bitmap.CompressFormat.JPEG, 92, o); }
+                    fotoEintragen(tid, f, "design");
+                    runOnUiThread(() -> { toast("Beim Termin gespeichert"); if (Store.finde("termine", tid) != null) terminSeite(tid, 0, 0); else tabZeigen(0); });
+                } catch (Throwable t) { runOnUiThread(() -> toast("Speichern ging nicht")); }
+            });
+        };
+        if (designTermin != 0 && Store.finde("termine", designTermin) != null) { los.run(); return; }
+        terminAuswahl(id -> {
+            if (id == 0) { toast("Ohne Termin: bitte „Teilen“ benutzen oder einen Termin wählen"); return; }
+            designTermin = id; los.run();
+        });
+    }
+
+    // ------------------------------------------------------------------ Mehr
+    void tabMehr() {
+        LinearLayout c = spalte("Einstellungen", "Mehr");
+        c.addView(tv(this, "TEXT FÜR DIE WHATSAPP-ERINNERUNG", 12, EM, true), lp(-2, -2, 0, 0, 0, 10));
+        final EditText wa = eingabe("Text", sp.getString("wa", WA_STANDARD), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        wa.setMinLines(3); wa.setGravity(Gravity.TOP);
+        c.addView(wa, new LinearLayout.LayoutParams(-1, -2));
+        c.addView(tv(this, "Platzhalter: {name} {datum} {zeit}", 12, GR, false), lp(-2, -2, 2, 8, 0, 0));
+        TextView sw = knopf(this, "Text speichern", PN, LN, TX, 14);
+        sw.setOnClickListener(v -> { sp.edit().putString("wa", wa.getText().toString()).apply(); toast("Gespeichert"); });
+        TextView st = knopf(this, "Standardtext", PN, LN, GR, 14);
+        st.setOnClickListener(v -> { wa.setText(WA_STANDARD); sp.edit().remove("wa").apply(); });
+        LinearLayout r = new LinearLayout(this);
+        r.addView(sw, weight(1f, -2, 3)); r.addView(st, weight(1f, -2, 3));
+        c.addView(r, lp(-1, -2, 0, 12, 0, 0));
+
+        c.addView(tv(this, "APP", 12, EM, true), lp(-2, -2, 0, 34, 0, 10));
+        bUpd = knopf(this, updUrl != null ? "Update installieren" : "Nach App-Update suchen", updUrl != null ? EM : PN, updUrl != null ? 0 : LN, TX, 15);
+        bUpd.setOnClickListener(v -> { if (updUrl != null) updateLaden(updUrl); else appUpdateSuchen(true); });
+        c.addView(bUpd, new LinearLayout.LayoutParams(-1, -2));
+        String ver = "";
+        try { ver = "Version " + getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode(); } catch (Throwable ignored) { }
+        TextView vt = tv(this, "Stichtag · " + ver + "\nAlle Daten liegen nur auf diesem Handy.", 13, GR, false);
+        vt.setPadding(0, dp(18), 0, 0);
+        c.addView(vt);
+        ImageView e = new ImageView(this);
+        e.setImageDrawable(new Ui.Tribal(0xFF2A1410));
+        c.addView(e, lp(dp(140), dp(155), 0, 30, 0, 0));
+        zeige(alsSeite(c), true);
+    }
+
+    // ------------------------------------------------------------------ App-Update (neue APK von GitHub)
+    void appUpdateSuchen(final boolean laut) {
+        bg.execute(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL("https://api.github.com/repos/" + REPO + "/releases/latest").openConnection();
+                c.setConnectTimeout(15000); c.setReadTimeout(20000);
+                c.setRequestProperty("Accept", "application/vnd.github+json");
+                if (c.getResponseCode() != 200) throw new Exception("Server " + c.getResponseCode());
+                StringBuilder sb = new StringBuilder();
+                try (InputStream in = c.getInputStream()) {
+                    byte[] b = new byte[8192]; int n;
+                    while ((n = in.read(b)) > 0) sb.append(new String(b, 0, n, "UTF-8"));
+                }
+                JSONObject j = new JSONObject(sb.toString());
+                final int neu = Integer.parseInt(j.getString("tag_name").replaceAll("\\D+", ""));
+                final String url = j.getJSONArray("assets").getJSONObject(0).getString("browser_download_url");
+                long mein = getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+                if (neu > mein) {
+                    runOnUiThread(() -> {
+                        updUrl = url;
+                        if (bUpd != null) { bUpd.setText("UPDATE INSTALLIEREN (VERSION " + neu + ")"); bUpd.setBackground(new Ui.Cut(EM, 0, 0, 12)); }
+                        else toast("Neue Version " + neu + " da: unter „Mehr“ installieren");
+                    });
+                } else if (laut) {
+                    runOnUiThread(() -> toast("Du hast die neueste Version"));
+                }
+            } catch (Throwable t) {
+                if (laut) runOnUiThread(() -> toast("Update-Suche ging gerade nicht"));
+            }
+        });
+    }
+
+    void updateLaden(final String url) {
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                toast("Bitte \"Installieren erlauben\" einschalten und dann noch einmal drücken");
+                return;
+            }
+            final DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url))
+                    .setTitle("Stichtag Update")
+                    .setMimeType("application/vnd.android.package-archive")
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+                    .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "Stichtag-" + System.currentTimeMillis() + ".apk");
+            if (downloadFertig != null) { try { unregisterReceiver(downloadFertig); } catch (Throwable ignored) { } }
+            downloadFertig = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context c, Intent in) {
+                    long id = in.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                    if (id != downloadId) return;
+                    try { unregisterReceiver(this); } catch (Throwable ignored) { }
+                    downloadFertig = null;
+                    Uri u = dm.getUriForDownloadedFile(id);
+                    if (u == null) { toast("Update konnte nicht geladen werden"); return; }
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/vnd.android.package-archive")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Throwable t) { toast("Update konnte nicht installiert werden"); }
+                }
+            };
+            IntentFilter f = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadFertig, f, Context.RECEIVER_EXPORTED);
+            else registerReceiver(downloadFertig, f);
+            downloadId = dm.enqueue(r);
+            toast("Update wird geladen …");
+        } catch (Throwable t) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Throwable ignored) { }
+        }
+    }
+}
