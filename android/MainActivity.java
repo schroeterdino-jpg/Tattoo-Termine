@@ -1061,7 +1061,6 @@ public class MainActivity extends Activity {
         final TextView weiss = knopf(this, "Weiß ausblenden", EM, 0, TX, 13);
         final TextView verf = knopf(this, "Verformen", PN, LN, TX, 13);
         final TextView skizze = knopf(this, "Skizzieren", PN, LN, TX, 13);
-        TextView neu = knopf(this, "Neu ausrichten", PN, LN, TX, 13);
         weiss.setOnClickListener(v -> {
             dv.weiss(!dv.weissWeg);
             weiss.setBackground(dv.weissWeg ? new Ui.Cut(EM, 0, 0, 12) : new Ui.Cut(PN, LN, 2, 12));
@@ -1084,12 +1083,10 @@ public class MainActivity extends Activity {
             stifte.setVisibility(dv.skizzieren ? View.VISIBLE : View.GONE);
             dv.invalidate();
         });
-        neu.setOnClickListener(v -> dv.zurueckSetzen());
         boolean ohneMotiv = leer || motiv == null;
         LinearLayout sz = new LinearLayout(this);
-        if (!ohneMotiv) { sz.addView(weiss, weight(1f, -2, 3)); sz.addView(neu, weight(1f, -2, 3)); }
+        if (!ohneMotiv) { sz.addView(weiss, weight(1f, -2, 3)); sz.addView(verf, weight(1f, -2, 3)); }
         LinearLayout sz2 = new LinearLayout(this);
-        if (!ohneMotiv) sz2.addView(verf, weight(1f, -2, 3));
         sz2.addView(skizze, weight(1f, -2, 3));
         if (!ohneMotiv) reg.addView(sz, lp(-1, -2, 0, 10, 0, 0));
         reg.addView(sz2, lp(-1, -2, 0, ohneMotiv ? 10 : 8, 0, 0));
