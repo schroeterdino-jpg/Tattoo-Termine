@@ -588,7 +588,7 @@ public class MainActivity extends Activity {
             fz.addView(fk, weight(1f, -2, 0)); fz.addView(fg, lp(0, -2, 10, 0, 0, 0)); ((LinearLayout.LayoutParams) fg.getLayoutParams()).weight = 1f;
             c.addView(fz, lp(-1, -2, 0, 12, 0, 0));
 
-            TextView dg = knopf(this, "Design auf Arm legen", 0, EM, EM2, 16);
+            TextView dg = knopf(this, "Design auf Haut legen", 0, EM, EM2, 16);
             dg.setOnClickListener(v -> { if (sp2.tu() != 0) { designTermin = gespeichert[0]; tab = 2; navMarkieren(); tabDesign(); } });
             c.addView(dg, lp(-1, -2, 0, 22, 0, 0));
 
@@ -911,7 +911,7 @@ public class MainActivity extends Activity {
     void tabDesign() {
         zurueck = null;
         LinearLayout c = spalte("Entwurf auf die Haut", "Design");
-        c.addView(tv(this, "Motiv aus Gemini speichern oder dort auf „Teilen“ → Stichtag tippen. Dann ein Foto vom Arm dazu.", 14, GR, false), lp(-1, -2, 0, 0, 0, 16));
+        c.addView(tv(this, "Motiv aus Gemini speichern oder dort auf „Teilen“ → Stichtag tippen. Dann ein Foto von der Körperstelle dazu (Arm, Rücken, Bein …).", 14, GR, false), lp(-1, -2, 0, 0, 0, 16));
 
         // 1 Armfoto
         c.addView(schritt("1  ·  Foto vom Arm", designDatei("arm.jpg"), false,
@@ -926,7 +926,7 @@ public class MainActivity extends Activity {
                 },
                 "Aus Galerie", () -> {
                     Intent i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("image/*");
-                    startActivityForResult(Intent.createChooser(i, "Armfoto wählen"), R_ARM_GAL);
+                    startActivityForResult(Intent.createChooser(i, "Foto der Körperstelle wählen"), R_ARM_GAL);
                 }), lp(-1, -2, 0, 0, 0, 14));
         // 2 Motiv
         c.addView(schritt("2  ·  Motiv", designDatei("motiv.png"), true,
@@ -948,7 +948,7 @@ public class MainActivity extends Activity {
         c.addView(z3, lp(-1, -2, 0, 0, 0, 18));
 
         boolean hatMotiv = designDatei("motiv.png").exists();
-        TextView los = knopf(this, "Auf den Arm legen", hatMotiv ? EM : PN, hatMotiv ? 0 : LN, hatMotiv ? TX : GR, 16);
+        TextView los = knopf(this, "Auf die Haut legen", hatMotiv ? EM : PN, hatMotiv ? 0 : LN, hatMotiv ? TX : GR, 16);
         los.setOnClickListener(v -> { if (designDatei("motiv.png").exists()) designEditor(false); else toast("Bitte zuerst ein Motiv wählen"); });
         c.addView(los, new LinearLayout.LayoutParams(-1, -2));
         TextView sk = knopf(this, "Nur skizzieren", 0, LN, TX, 15);
