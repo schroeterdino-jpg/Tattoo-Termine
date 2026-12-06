@@ -911,10 +911,10 @@ public class MainActivity extends Activity {
     void tabDesign() {
         zurueck = null;
         LinearLayout c = spalte("Entwurf auf die Haut", "Design");
-        c.addView(tv(this, "Motiv aus Gemini speichern oder dort auf „Teilen“ → Stichtag tippen. Dann ein Foto von der Körperstelle dazu (Arm, Rücken, Bein …).", 14, GR, false), lp(-1, -2, 0, 0, 0, 16));
+        c.addView(tv(this, "Motiv aus Gemini speichern oder dort auf „Teilen“ → Stichtag tippen. Dazu ein Foto von der Stelle, wo das Tattoo hin soll.", 14, GR, false), lp(-1, -2, 0, 0, 0, 16));
 
         // 1 Armfoto
-        c.addView(schritt("1  ·  Foto vom Arm", designDatei("arm.jpg"), false,
+        c.addView(schritt("1  ·  Foto der Körperstelle (Rücken, Arm, Bein …)", designDatei("arm.jpg"), false,
                 "Foto machen", () -> {
                     try {
                         sp.edit().putLong("camTermin", 0).apply();
@@ -929,7 +929,7 @@ public class MainActivity extends Activity {
                     startActivityForResult(Intent.createChooser(i, "Foto der Körperstelle wählen"), R_ARM_GAL);
                 }), lp(-1, -2, 0, 0, 0, 14));
         // 2 Motiv
-        c.addView(schritt("2  ·  Motiv", designDatei("motiv.png"), true,
+        c.addView(schritt("2  ·  Motiv (das Design)", designDatei("motiv.png"), true,
                 "Aus Galerie", () -> {
                     Intent i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("image/*");
                     startActivityForResult(Intent.createChooser(i, "Motiv wählen"), R_MOTIV);
