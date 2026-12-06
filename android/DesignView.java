@@ -19,6 +19,7 @@ public class DesignView extends View {
     boolean weissWeg = true, skizzieren = false, verformen = false;
     final float[] gitter = new float[5 * 5 * 2];
     private int ziehe = -1;
+    private float ansicht = 1f;
     private final Paint punkt = new Paint(Paint.ANTI_ALIAS_FLAG);
     int deckkraft = 178;
     float cx, cy, sc = 1, rot = 0;
@@ -144,23 +145,7 @@ public class DesignView extends View {
             c.save();
             c.translate(cx, cy); c.rotate(rot); c.scale(sc, sc);
             netzZeichnen(c);
-            if (griffe && verformen && !skizzieren) {
-                rand.setStrokeWidth(Ui.dp(1.5f) / sc);
-                rand.setPathEffect(null);
-                for (int a = 0; a < 5; a++) {
-                    Path zeile = new Path(), spalte = new Path();
-                    for (int b = 0; b < 5; b++) {
-                        float zx = gitter[(a * 5 + b) * 2], zy = gitter[(a * 5 + b) * 2 + 1];
-                        float sx = gitter[(b * 5 + a) * 2], sy = gitter[(b * 5 + a) * 2 + 1];
-                        if (b == 0) { zeile.moveTo(zx, zy); spalte.moveTo(sx, sy); } else { zeile.lineTo(zx, zy); spalte.lineTo(sx, sy); }
-                    }
-                    c.drawPath(zeile, rand); c.drawPath(spalte, rand);
-                }
-                for (int i = 0; i < 25; i++) {
-                    c.drawCircle(gitter[i * 2], gitter[i * 2 + 1], Ui.dp(9) / sc, fuell);
-                    c.drawCircle(gitter[i * 2], gitter[i * 2 + 1], Ui.dp(6) / sc, punkt);
-                }
-            } else if (griffe && !skizzieren) {
+            if (griffe && !verformen && !skizzieren) {
                 RectF r = new RectF(-motiv.getWidth() / 2f, -motiv.getHeight() / 2f, motiv.getWidth() / 2f, motiv.getHeight() / 2f);
                 rand.setStrokeWidth(Ui.dp(2) / sc);
                 rand.setPathEffect(new DashPathEffect(new float[]{Ui.dp(8) / sc, Ui.dp(6) / sc}, 0));
@@ -174,11 +159,35 @@ public class DesignView extends View {
             c.drawPath(s.p, stift);
         }
         c.restore();
+        if (griffe && verformen && !skizzieren && motiv != null) {
+            c.save();
+            c.translate(cx, cy); c.rotate(rot); c.scale(sc, sc);
+                rand.setStrokeWidth(Ui.dp(1.5f) / (sc * ansicht));
+                rand.setPathEffect(null);
+                for (int a = 0; a < 5; a++) {
+                    Path zeile = new Path(), spalte = new Path();
+                    for (int b = 0; b < 5; b++) {
+                        float zx = gitter[(a * 5 + b) * 2], zy = gitter[(a * 5 + b) * 2 + 1];
+                        float sx = gitter[(b * 5 + a) * 2], sy = gitter[(b * 5 + a) * 2 + 1];
+                        if (b == 0) { zeile.moveTo(zx, zy); spalte.moveTo(sx, sy); } else { zeile.lineTo(zx, zy); spalte.lineTo(sx, sy); }
+                    }
+                    c.drawPath(zeile, rand); c.drawPath(spalte, rand);
+                }
+                for (int i = 0; i < 25; i++) {
+                    c.drawCircle(gitter[i * 2], gitter[i * 2 + 1], Ui.dp(12) / (sc * ansicht), fuell);
+                    c.drawCircle(gitter[i * 2], gitter[i * 2 + 1], Ui.dp(8) / (sc * ansicht), punkt);
+                }
+            c.restore();
+        }
     }
 
     @Override protected void onDraw(Canvas c) {
         c.drawColor(0xFF120F0F);
+        ansicht = (verformen && !skizzieren) ? 0.7f : 1f;
+        c.save();
+        c.scale(ansicht, ansicht, getWidth() / 2f, getHeight() / 2f);
         zeichne(c, true);
+        c.restore();
     }
 
     /** Das fertige Bild (nur Foto-Ausschnitt, ohne Rahmen) fuers Speichern und Teilen. */
@@ -193,7 +202,17 @@ public class DesignView extends View {
         return b;
     }
 
-    @Override public boolean onTouchEvent(MotionEvent e) {
+    @Override public boolean onTouchEvent(MotionEvent ev) {
+        MotionEvent e = MotionEvent.obtain(ev);
+        if (verformen && !skizzieren) {
+            Matrix m = new Matrix();
+            m.setScale(1f / 0.7f, 1f / 0.7f, getWidth() / 2f, getHeight() / 2f);
+            e.transform(m);
+        }
+        try { return verarbeite(e); } finally { e.recycle(); }
+    }
+
+    private boolean verarbeite(MotionEvent e) {
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
         if (skizzieren) {
             float x = e.getX(), y = e.getY();
