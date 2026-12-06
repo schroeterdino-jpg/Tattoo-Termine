@@ -1,0 +1,75 @@
+name: Stichtag APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/stichtag-apk.yml'
+      - 'android/**'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Projekt anlegen
+        run: |
+          J=app/app/src/main/java/de/schroeter/stichtag
+          mkdir -p $J app/app/src/main/res/drawable-nodpi app/app/src/main/res/xml
+          cp android/*.java $J/
+          cp android/AndroidManifest.xml app/app/src/main/AndroidManifest.xml
+          cp android/ic_launcher.png app/app/src/main/res/drawable-nodpi/ic_launcher.png
+          cp android/file_paths.xml app/app/src/main/res/xml/file_paths.xml
+          cp android/app-build.gradle app/app/build.gradle
+          cp android/projekt-build.gradle app/build.gradle
+          cp android/gradle.properties app/gradle.properties
+          cp android/settings.gradle app/settings.gradle
+
+      - name: Signatur-Schluessel (einmal erzeugen, dann im Projekt aufbewahren)
+        run: |
+          # Immer derselbe Schluessel, sonst laesst sich die App nicht ueberinstallieren.
+          if [ ! -f signatur/stichtag.jks ]; then
+            mkdir -p signatur
+            keytool -genkeypair -keystore signatur/stichtag.jks -storepass stichtag -keypass stichtag -alias stichtag -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Stichtag"
+            if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+              git config user.name "Stichtag Bau"; git config user.email "stichtag@users.noreply.github.com"
+              git add signatur/stichtag.jks && git commit -m "Signatur-Schluessel angelegt" && git push || echo "Schluessel konnte nicht gespeichert werden"
+            fi
+          fi
+          cp signatur/stichtag.jks app/app/stichtag.jks
+
+      - name: APK bauen
+        run: |
+          cd app
+          gradle assembleDebug --no-daemon --console=plain > build.log 2>&1 || {
+            grep -E "error:|What went wrong" -A6 build.log | head -80
+            exit 1
+          }
+          cp app/build/outputs/apk/debug/app-debug.apk ../Stichtag.apk
+
+      - name: APK als Download bereitstellen (nur auf main)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "stichtag-${{ github.run_number }}" Stichtag.apk --repo "${{ github.repository }}" --title "Stichtag ${{ github.run_number }}" --notes "Stichtag App"
+
+      - name: APK als Artefakt (Test auf Zweigen)
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Stichtag-APK
+          path: Stichtag.apk
