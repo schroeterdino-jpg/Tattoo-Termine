@@ -1072,7 +1072,7 @@ public class MainActivity extends Activity {
             verf.setBackground(dv.verformen ? new Ui.Cut(EM, 0, 0, 12) : new Ui.Cut(PN, LN, 2, 12));
             skizze.setBackground(new Ui.Cut(PN, LN, 2, 12));
             stifte.setVisibility(View.GONE);
-            hinweis.setText(dv.verformen ? "PUNKTE ZIEHEN ZUM ANPASSEN" : "ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN");
+            hinweis.setText(dv.verformen ? "PUNKT ZIEHEN · UMGEBUNG GIBT WEICH NACH" : "ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN");
             dv.invalidate();
         });
         skizze.setOnClickListener(v -> {

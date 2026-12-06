@@ -20,6 +20,8 @@ public class DesignView extends View {
     static final int G = 9;
     final float[] gitter = new float[G * G * 2];
     private int ziehe = -1;
+    private float[] g0;
+    private float sx0, sy0;
     private float ansicht = 1f;
     private final Paint punkt = new Paint(Paint.ANTI_ALIAS_FLAG);
     int deckkraft = 178;
@@ -243,6 +245,7 @@ public class DesignView extends View {
                         float dd = (q[0] - lx) * (q[0] - lx) + (q[1] - ly) * (q[1] - ly);
                         if (dd < best) { best = dd; ziehe = i; }
                     }
+                    if (ziehe >= 0) { g0 = gitter.clone(); sx0 = g0[ziehe * 2]; sy0 = g0[ziehe * 2 + 1]; }
                 }
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
@@ -265,7 +268,16 @@ public class DesignView extends View {
                     if (matrix().invert(inv)) {
                         float[] q = {e.getX(), e.getY()};
                         inv.mapPoints(q);
-                        gitter[ziehe * 2] = q[0]; gitter[ziehe * 2 + 1] = q[1];
+                        // weiche Verformung: Nachbarpunkte folgen sanft, weiter entfernte kaum
+                        float dx = q[0] - sx0, dy = q[1] - sy0;
+                        float rad = 0.22f * Math.max(motiv.getWidth(), motiv.getHeight());
+                        for (int k = 0; k < gc * gr; k++) {
+                            float ex = g0[k * 2] - sx0, ey = g0[k * 2 + 1] - sy0;
+                            float t = (ex * ex + ey * ey) / (rad * rad);
+                            float wgt = (float) Math.exp(-t);
+                            gitter[k * 2] = g0[k * 2] + dx * wgt;
+                            gitter[k * 2 + 1] = g0[k * 2 + 1] + dy * wgt;
+                        }
                     }
                 } else {
                     cx += e.getX() - lx; cy += e.getY() - ly; lx = e.getX(); ly = e.getY();
