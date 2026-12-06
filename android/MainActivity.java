@@ -1061,6 +1061,32 @@ public class MainActivity extends Activity {
         final TextView weiss = knopf(this, "Weiß ausblenden", EM, 0, TX, 13);
         final TextView verf = knopf(this, "Verformen", PN, LN, TX, 13);
         final TextView skizze = knopf(this, "Skizzieren", PN, LN, TX, 13);
+        final TextView sch = knopf(this, "Ausschneiden", PN, LN, TX, 13);
+        final TextView tl = knopf(this, "Teil löschen", PN, LN, EM2, 13);
+        final String NORMAL = "ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN";
+        dv.rueck = text -> runOnUiThread(() -> {
+            hinweis.setText(text);
+            if (!dv.schneiden) sch.setBackground(new Ui.Cut(PN, LN, 2, 12));
+        });
+        sch.setOnClickListener(v -> {
+            if (dv.schneiden) {
+                dv.schneidenAbbruch();
+                sch.setBackground(new Ui.Cut(PN, LN, 2, 12));
+                hinweis.setText(NORMAL);
+            } else {
+                dv.schneidenStart();
+                sch.setBackground(new Ui.Cut(EM, 0, 0, 12));
+                verf.setBackground(new Ui.Cut(PN, LN, 2, 12));
+                skizze.setBackground(new Ui.Cut(PN, LN, 2, 12));
+                stifte.setVisibility(View.GONE);
+                hinweis.setText("EIN TEIL MIT DEM FINGER GANZ UMKREISEN");
+            }
+            dv.invalidate();
+        });
+        tl.setOnClickListener(v -> {
+            if (!dv.teilLoeschen()) toast("Es gibt nur ein Teil");
+            else hinweis.setText(NORMAL);
+        });
         weiss.setOnClickListener(v -> {
             dv.weiss(!dv.weissWeg);
             weiss.setBackground(dv.weissWeg ? new Ui.Cut(EM, 0, 0, 12) : new Ui.Cut(PN, LN, 2, 12));
@@ -1068,6 +1094,8 @@ public class MainActivity extends Activity {
         verf.setOnClickListener(v -> {
             dv.verformen = !dv.verformen;
             if (dv.verformen) dv.skizzieren = false;
+            dv.schneidenAbbruch();
+            sch.setBackground(new Ui.Cut(PN, LN, 2, 12));
             verf.setBackground(dv.verformen ? new Ui.Cut(EM, 0, 0, 12) : new Ui.Cut(PN, LN, 2, 12));
             skizze.setBackground(new Ui.Cut(PN, LN, 2, 12));
             stifte.setVisibility(View.GONE);
@@ -1077,6 +1105,8 @@ public class MainActivity extends Activity {
         skizze.setOnClickListener(v -> {
             dv.skizzieren = !dv.skizzieren;
             if (dv.skizzieren) dv.verformen = false;
+            dv.schneidenAbbruch();
+            sch.setBackground(new Ui.Cut(PN, LN, 2, 12));
             skizze.setBackground(dv.skizzieren ? new Ui.Cut(EM, 0, 0, 12) : new Ui.Cut(PN, LN, 2, 12));
             verf.setBackground(new Ui.Cut(PN, LN, 2, 12));
             hinweis.setText("ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN");
@@ -1087,6 +1117,7 @@ public class MainActivity extends Activity {
         LinearLayout sz = new LinearLayout(this);
         if (!ohneMotiv) { sz.addView(weiss, weight(1f, -2, 3)); sz.addView(verf, weight(1f, -2, 3)); }
         LinearLayout sz2 = new LinearLayout(this);
+        if (!ohneMotiv) { sz2.addView(sch, weight(1f, -2, 3)); sz2.addView(tl, weight(1f, -2, 3)); }
         sz2.addView(skizze, weight(1f, -2, 3));
         if (!ohneMotiv) reg.addView(sz, lp(-1, -2, 0, 10, 0, 0));
         reg.addView(sz2, lp(-1, -2, 0, ohneMotiv ? 10 : 8, 0, 0));
