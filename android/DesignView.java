@@ -12,27 +12,37 @@ import android.view.MotionEvent;
 import android.view.View;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 
-/** Legt ein Motiv auf ein Armfoto: verschieben, drehen, zoomen, Weiss ausblenden, skizzieren. */
+/** Legt ein Motiv auf ein Foto: verschieben, drehen, zoomen, Weiss ausblenden, verformen, an den Koerper anpassen, skizzieren. */
 public class DesignView extends View {
+    interface Rueck { void los(String text); }
+
+    static final int SP = 9;      // Punkte pro Zeile beim Verformen
+    static final int ZEILEN = 25; // Zeilen nach "An Koerper anpassen"
     Bitmap arm, motivOrig, motiv;
     boolean weissWeg = true, skizzieren = false, verformen = false;
-    static final int G = 9;
-    final float[] gitter = new float[G * G * 2];
-    private int ziehe = -1;
-    private float ansicht = 1f;
-    private final Paint punkt = new Paint(Paint.ANTI_ALIAS_FLAG);
+    int anpass = 0; // 0 aus, 1 linke Kante zeichnen, 2 rechte Kante zeichnen
+    Rueck rueck;
     int deckkraft = 178;
     float cx, cy, sc = 1, rot = 0;
     int stiftFarbe = 0xFF111111;
+    private int gc = SP, gr = SP;
+    private final float[] gitter = new float[SP * ZEILEN * 2];
+    private int ziehe = -1;
+    private float ansicht = 1f;
     private boolean bereit = false;
     private final RectF bildR = new RectF();
     private final Paint bp = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint stift = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rand = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fuell = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint punkt = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint kante = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final ArrayList<Strich> striche = new ArrayList<>();
     private Strich aktuell;
+    private ArrayList<float[]> linie, kanteL, kanteR;
     private float lx, ly, ld, la;
 
     static class Strich { Path p = new Path(); int farbe; float breite; }
@@ -44,6 +54,8 @@ public class DesignView extends View {
         rand.setPathEffect(new DashPathEffect(new float[]{Ui.dp(8), Ui.dp(6)}, 0));
         fuell.setColor(0xFFFFFFFF);
         punkt.setColor(0xFFE23E26);
+        kante.setStyle(Paint.Style.STROKE); kante.setStrokeCap(Paint.Cap.ROUND); kante.setStrokeJoin(Paint.Join.ROUND);
+        kante.setColor(0xFF3CDC8C); kante.setStrokeWidth(Ui.dp(4));
     }
 
     void setzen(Bitmap arm, Bitmap motiv) {
@@ -54,39 +66,6 @@ public class DesignView extends View {
         gitterNeu();
         berechne();
         invalidate();
-    }
-
-    void gitterNeu() {
-        if (motiv == null) return;
-        float w = motiv.getWidth(), h = motiv.getHeight();
-        for (int iy = 0; iy < G; iy++) for (int ix = 0; ix < G; ix++) {
-            gitter[(iy * G + ix) * 2] = -w / 2f + w * ix / (G - 1f);
-            gitter[(iy * G + ix) * 2 + 1] = -h / 2f + h * iy / (G - 1f);
-        }
-    }
-
-    Matrix matrix() {
-        Matrix m = new Matrix();
-        m.setScale(sc, sc);
-        m.postRotate(rot);
-        m.postTranslate(cx, cy);
-        return m;
-    }
-
-    private void netzZeichnen(Canvas c) {
-        final int n = 32;
-        float[] v = new float[(n + 1) * (n + 1) * 2];
-        int k = 0;
-        for (int j = 0; j <= n; j++) {
-            float gv = j * (G - 1f) / n; int y0 = Math.min((int) gv, G - 2); float fy = gv - y0;
-            for (int i = 0; i <= n; i++) {
-                float gu = i * (G - 1f) / n; int x0 = Math.min((int) gu, G - 2); float fx = gu - x0;
-                int a = (y0 * G + x0) * 2, b = (y0 * G + x0 + 1) * 2, cc = ((y0 + 1) * G + x0) * 2, d = ((y0 + 1) * G + x0 + 1) * 2;
-                v[k++] = (1 - fy) * ((1 - fx) * gitter[a] + fx * gitter[b]) + fy * ((1 - fx) * gitter[cc] + fx * gitter[d]);
-                v[k++] = (1 - fy) * ((1 - fx) * gitter[a + 1] + fx * gitter[b + 1]) + fy * ((1 - fx) * gitter[cc + 1] + fx * gitter[d + 1]);
-            }
-        }
-        c.drawBitmapMesh(motiv, n, n, v, 0, null, 0, bp);
     }
 
     void weiss(boolean an) {
@@ -109,13 +88,59 @@ public class DesignView extends View {
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
     }
 
-    void zurueckSetzen() { bereit = false; gitterNeu(); berechne(); invalidate(); }
+    /** Regelmaessiges Gitter (SP x SP). */
+    void gitterNeu() {
+        gc = SP; gr = SP;
+        if (motiv == null) return;
+        float w = motiv.getWidth(), h = motiv.getHeight();
+        for (int iy = 0; iy < gr; iy++) for (int ix = 0; ix < gc; ix++) {
+            gitter[(iy * gc + ix) * 2] = -w / 2f + w * ix / (gc - 1f);
+            gitter[(iy * gc + ix) * 2 + 1] = -h / 2f + h * iy / (gr - 1f);
+        }
+    }
+
+    Matrix matrix() {
+        Matrix m = new Matrix();
+        m.setScale(sc, sc);
+        m.postRotate(rot);
+        m.postTranslate(cx, cy);
+        return m;
+    }
+
+    private void netzZeichnen(Canvas c) {
+        final int nx = 32, ny = 64;
+        float[] v = new float[(nx + 1) * (ny + 1) * 2];
+        int k = 0;
+        for (int j = 0; j <= ny; j++) {
+            float gv = j * (gr - 1f) / ny; int y0 = Math.min((int) gv, gr - 2); float fy = gv - y0;
+            for (int i = 0; i <= nx; i++) {
+                float gu = i * (gc - 1f) / nx; int x0 = Math.min((int) gu, gc - 2); float fx = gu - x0;
+                int a = (y0 * gc + x0) * 2, b = (y0 * gc + x0 + 1) * 2, cc = ((y0 + 1) * gc + x0) * 2, d = ((y0 + 1) * gc + x0 + 1) * 2;
+                v[k++] = (1 - fy) * ((1 - fx) * gitter[a] + fx * gitter[b]) + fy * ((1 - fx) * gitter[cc] + fx * gitter[d]);
+                v[k++] = (1 - fy) * ((1 - fx) * gitter[a + 1] + fx * gitter[b + 1]) + fy * ((1 - fx) * gitter[cc + 1] + fx * gitter[d + 1]);
+            }
+        }
+        c.drawBitmapMesh(motiv, nx, ny, v, 0, null, 0, bp);
+    }
+
+    void zurueckSetzen() {
+        bereit = false; anpass = 0; kanteL = null; kanteR = null;
+        gitterNeu(); berechne(); invalidate();
+    }
 
     void strichZurueck() { if (!striche.isEmpty()) { striche.remove(striche.size() - 1); invalidate(); } }
 
     void skizzeLoeschen() { striche.clear(); invalidate(); }
 
     boolean hatSkizze() { return !striche.isEmpty(); }
+
+    void anpassenStart() {
+        anpass = 1; kanteL = null; kanteR = null; linie = null;
+        verformen = false; skizzieren = false;
+        invalidate();
+    }
+
+    void anpassenAbbruch() { anpass = 0; kanteL = null; kanteR = null; linie = null; invalidate(); }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) { bereit = false; berechne(); }
 
@@ -146,7 +171,7 @@ public class DesignView extends View {
             c.save();
             c.translate(cx, cy); c.rotate(rot); c.scale(sc, sc);
             netzZeichnen(c);
-            if (griffe && !verformen && !skizzieren) {
+            if (griffe && !verformen && !skizzieren && anpass == 0) {
                 RectF r = new RectF(-motiv.getWidth() / 2f, -motiv.getHeight() / 2f, motiv.getWidth() / 2f, motiv.getHeight() / 2f);
                 rand.setStrokeWidth(Ui.dp(2) / sc);
                 rand.setPathEffect(new DashPathEffect(new float[]{Ui.dp(8) / sc, Ui.dp(6) / sc}, 0));
@@ -163,23 +188,43 @@ public class DesignView extends View {
         if (griffe && verformen && !skizzieren && motiv != null) {
             c.save();
             c.translate(cx, cy); c.rotate(rot); c.scale(sc, sc);
-                rand.setStrokeWidth(Ui.dp(1f) / (sc * ansicht));
-                rand.setPathEffect(null);
-                for (int a = 0; a < G; a++) {
-                    Path zeile = new Path(), spalte = new Path();
-                    for (int b = 0; b < G; b++) {
-                        float zx = gitter[(a * G + b) * 2], zy = gitter[(a * G + b) * 2 + 1];
-                        float sx = gitter[(b * G + a) * 2], sy = gitter[(b * G + a) * 2 + 1];
-                        if (b == 0) { zeile.moveTo(zx, zy); spalte.moveTo(sx, sy); } else { zeile.lineTo(zx, zy); spalte.lineTo(sx, sy); }
-                    }
-                    c.drawPath(zeile, rand); c.drawPath(spalte, rand);
+            rand.setStrokeWidth(Ui.dp(1f) / (sc * ansicht));
+            rand.setPathEffect(null);
+            int sz = Math.max(1, (gr - 1) / (SP - 1)); // bei dichtem Gitter nur jede sz-te Zeile zeigen
+            for (int a = 0; a < gr; a += sz) {
+                Path zeile = new Path();
+                for (int b = 0; b < gc; b++) {
+                    float zx = gitter[(a * gc + b) * 2], zy = gitter[(a * gc + b) * 2 + 1];
+                    if (b == 0) zeile.moveTo(zx, zy); else zeile.lineTo(zx, zy);
                 }
-                for (int i = 0; i < G * G; i++) {
-                    c.drawCircle(gitter[i * 2], gitter[i * 2 + 1], Ui.dp(8) / (sc * ansicht), fuell);
-                    c.drawCircle(gitter[i * 2], gitter[i * 2 + 1], Ui.dp(5.5f) / (sc * ansicht), punkt);
+                c.drawPath(zeile, rand);
+            }
+            for (int b = 0; b < gc; b++) {
+                Path spalte = new Path();
+                for (int a = 0; a < gr; a++) {
+                    float sx = gitter[(a * gc + b) * 2], sy = gitter[(a * gc + b) * 2 + 1];
+                    if (a == 0) spalte.moveTo(sx, sy); else spalte.lineTo(sx, sy);
                 }
+                c.drawPath(spalte, rand);
+            }
+            for (int a = 0; a < gr; a += sz) for (int b = 0; b < gc; b++) {
+                int i = a * gc + b;
+                c.drawCircle(gitter[i * 2], gitter[i * 2 + 1], Ui.dp(8) / (sc * ansicht), fuell);
+                c.drawCircle(gitter[i * 2], gitter[i * 2 + 1], Ui.dp(5.5f) / (sc * ansicht), punkt);
+            }
             c.restore();
         }
+        if (griffe && anpass > 0) {
+            zeichneLinie(c, kanteL); zeichneLinie(c, kanteR); zeichneLinie(c, linie);
+        }
+    }
+
+    private void zeichneLinie(Canvas c, ArrayList<float[]> l) {
+        if (l == null || l.size() < 2) return;
+        Path p = new Path();
+        p.moveTo(l.get(0)[0], l.get(0)[1]);
+        for (int i = 1; i < l.size(); i++) p.lineTo(l.get(i)[0], l.get(i)[1]);
+        c.drawPath(p, kante);
     }
 
     @Override protected void onDraw(Canvas c) {
@@ -203,6 +248,85 @@ public class DesignView extends View {
         return b;
     }
 
+    // ------------------------------------------------------------------ An Koerper anpassen
+    private static float interp(ArrayList<float[]> l, float y) {
+        // l ist nach y sortiert (float[]{y, x})
+        if (y <= l.get(0)[0]) return l.get(0)[1];
+        if (y >= l.get(l.size() - 1)[0]) return l.get(l.size() - 1)[1];
+        for (int i = 1; i < l.size(); i++) {
+            if (y <= l.get(i)[0]) {
+                float y0 = l.get(i - 1)[0], y1 = l.get(i)[0];
+                float t = y1 - y0 < 1e-3f ? 0 : (y - y0) / (y1 - y0);
+                return l.get(i - 1)[1] + t * (l.get(i)[1] - l.get(i - 1)[1]);
+            }
+        }
+        return l.get(l.size() - 1)[1];
+    }
+
+    private ArrayList<float[]> inLokal(ArrayList<float[]> roh) {
+        Matrix inv = new Matrix();
+        matrix().invert(inv);
+        ArrayList<float[]> l = new ArrayList<>();
+        for (float[] p : roh) { float[] q = {p[0], p[1]}; inv.mapPoints(q); l.add(new float[]{q[1], q[0]}); }
+        Collections.sort(l, new Comparator<float[]>() { public int compare(float[] a, float[] b) { return Float.compare(a[0], b[0]); } });
+        return l;
+    }
+
+    /** Streckt das Motiv Zeile fuer Zeile zwischen die beiden gezeichneten Koerperkanten. */
+    private void anpassen() {
+        if (motivOrig == null || kanteL == null || kanteR == null) return;
+        ArrayList<float[]> bl = inLokal(kanteL), br = inLokal(kanteR);
+        // links/rechts richtig zuordnen
+        if (bl.size() > 0 && br.size() > 0 && interp(bl, 0) > interp(br, 0)) { ArrayList<float[]> t = bl; bl = br; br = t; }
+        Bitmap m = weissEntfernen(motivOrig);
+        int w = m.getWidth(), h = m.getHeight();
+        int[] px = new int[w * h];
+        m.getPixels(px, 0, w, 0, 0, w, h);
+        int rows = ZEILEN;
+        float[] mL = new float[rows], mR = new float[rows];
+        float band = h / (rows - 1f) / 2f;
+        for (int j = 0; j < rows; j++) {
+            int yc = Math.round(h * j / (rows - 1f));
+            int y0 = Math.max(0, Math.round(yc - band)), y1 = Math.min(h - 1, Math.round(yc + band));
+            int links = w, rechts = -1;
+            for (int y = y0; y <= y1; y++) {
+                int base = y * w;
+                int a = 0;
+                while (a < w && (px[base + a] >>> 24) < 70) a++;
+                int b = w - 1;
+                while (b >= 0 && (px[base + b] >>> 24) < 70) b--;
+                if (a < links) links = a;
+                if (b > rechts) rechts = b;
+            }
+            if (rechts - links < w * 0.05f) { mL[j] = Float.NaN; mR[j] = Float.NaN; }
+            else { mL[j] = links - w / 2f; mR[j] = rechts - w / 2f; }
+        }
+        // leere Zeilen aus den Nachbarn fuellen
+        for (int j = 0; j < rows; j++) {
+            if (!Float.isNaN(mL[j])) continue;
+            int lo = j - 1, hi = j + 1;
+            while (lo >= 0 && Float.isNaN(mL[lo])) lo--;
+            while (hi < rows && Float.isNaN(mL[hi])) hi++;
+            if (lo >= 0 && hi < rows) { float t = (j - lo) / (float) (hi - lo); mL[j] = mL[lo] + t * (mL[hi] - mL[lo]); mR[j] = mR[lo] + t * (mR[hi] - mR[lo]); }
+            else if (lo >= 0) { mL[j] = mL[lo]; mR[j] = mR[lo]; }
+            else if (hi < rows) { mL[j] = mL[hi]; mR[j] = mR[hi]; }
+            else { mL[j] = -w / 2f; mR[j] = w / 2f; }
+        }
+        gc = SP; gr = rows;
+        for (int j = 0; j < rows; j++) {
+            float ly = -h / 2f + h * j / (rows - 1f);
+            float tl = interp(bl, ly), tr = interp(br, ly);
+            float breite = mR[j] - mL[j];
+            for (int i = 0; i < gc; i++) {
+                float x0 = -w / 2f + w * i / (gc - 1f);
+                float x = (tr - tl) < 4 || breite < 4 ? x0 : tl + (x0 - mL[j]) / breite * (tr - tl);
+                gitter[(j * gc + i) * 2] = x;
+                gitter[(j * gc + i) * 2 + 1] = ly;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Beruehrung
     @Override public boolean onTouchEvent(MotionEvent ev) {
         MotionEvent e = MotionEvent.obtain(ev);
         if (verformen && !skizzieren) {
@@ -215,6 +339,32 @@ public class DesignView extends View {
 
     private boolean verarbeite(MotionEvent e) {
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+        if (anpass > 0) {
+            float x = e.getX(), y = e.getY();
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    linie = new ArrayList<>(); linie.add(new float[]{x, y}); break;
+                case MotionEvent.ACTION_MOVE:
+                    if (linie != null) {
+                        float[] l = linie.get(linie.size() - 1);
+                        if (Math.hypot(x - l[0], y - l[1]) > Ui.dp(4)) linie.add(new float[]{x, y});
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                    if (linie != null && linie.size() >= 3) {
+                        if (anpass == 1) { kanteL = linie; anpass = 2; linie = null; if (rueck != null) rueck.los("2/2 · ANDERE KANTE NACHZEICHNEN"); }
+                        else {
+                            kanteR = linie; linie = null; anpass = 0;
+                            anpassen(); kanteL = null; kanteR = null;
+                            if (rueck != null) rueck.los("ANGEPASST · MIT VERFORMEN FEINSCHLIFF");
+                        }
+                    } else { linie = null; if (rueck != null) rueck.los("ZU KURZ · BITTE LÄNGER ZEICHNEN"); }
+                    break;
+                default: break;
+            }
+            invalidate();
+            return true;
+        }
         if (skizzieren) {
             float x = e.getX(), y = e.getY();
             switch (e.getActionMasked()) {
@@ -237,7 +387,9 @@ public class DesignView extends View {
                 if (verformen) {
                     Matrix m = matrix();
                     float best = Ui.dp(30) * Ui.dp(30);
-                    for (int i = 0; i < G * G; i++) {
+                    int sz = Math.max(1, (gr - 1) / (SP - 1));
+                    for (int a = 0; a < gr; a += sz) for (int b = 0; b < gc; b++) {
+                        int i = a * gc + b;
                         float[] q = {gitter[i * 2], gitter[i * 2 + 1]};
                         m.mapPoints(q);
                         float dd = (q[0] - lx) * (q[0] - lx) + (q[1] - ly) * (q[1] - ly);
