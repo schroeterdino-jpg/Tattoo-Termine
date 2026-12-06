@@ -271,7 +271,7 @@ public class DesignView extends View {
                         // weiche Verformung: Nachbarpunkte folgen sanft, weiter entfernte kaum
                         float dx = q[0] - sx0, dy = q[1] - sy0;
                         float rad = 0.22f * Math.max(motiv.getWidth(), motiv.getHeight());
-                        for (int k = 0; k < gc * gr; k++) {
+                        for (int k = 0; k < SP * SP; k++) {
                             float ex = g0[k * 2] - sx0, ey = g0[k * 2 + 1] - sy0;
                             float t = (ex * ex + ey * ey) / (rad * rad);
                             float wgt = (float) Math.exp(-t);
