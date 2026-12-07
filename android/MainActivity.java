@@ -830,14 +830,14 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> { toast(fertig + " Foto(s) gespeichert"); if (Store.finde("termine", tid) != null) terminSeite(tid, 0, 0); });
             });
         } else if (req == R_ARM_GAL && data != null && data.getData() != null) {
-            designDatei("koerper.txt").delete();
+            sp.edit().remove("koerperInfo").apply();
             final Uri u = data.getData();
             bg.execute(() -> {
                 final boolean ok = importiere(u, designDatei("arm.jpg"), false, 2000);
                 runOnUiThread(() -> { if (!ok) toast("Bild konnte nicht gelesen werden"); tab = 2; navMarkieren(); tabDesign(); });
             });
         } else if (req == R_ARM_CAM) {
-            designDatei("koerper.txt").delete();
+            sp.edit().remove("koerperInfo").apply();
             tab = 2; navMarkieren(); tabDesign();
         } else if (req == R_MOTIV_PLUS && data != null && data.getData() != null) {
             final Uri u = data.getData();
@@ -1258,10 +1258,8 @@ public class MainActivity extends Activity {
                 try (FileOutputStream fo = new FileOutputStream(designDatei("arm.jpg"))) {
                     ok = o.compress(Bitmap.CompressFormat.JPEG, 92, fo);
                 } catch (Throwable t) { ok = false; }
-                try (FileOutputStream fo = new FileOutputStream(designDatei("koerper.txt"))) {
-                    if (kt[2] != null) fo.write((kt[2] + ";" + kt[3] + ";" + ton).getBytes("UTF-8"));
-                } catch (Throwable t) { }
-                if (kt[2] == null) designDatei("koerper.txt").delete();
+                if (kt[2] != null) sp.edit().putString("koerperInfo", kt[2] + ";" + kt[3] + ";" + ton).apply();
+                else sp.edit().remove("koerperInfo").apply();
             }
             final boolean fin = ok;
             runOnUiThread(() -> { if (fin) tabDesign(); else toast("Körperteil konnte nicht geladen werden"); });
@@ -1270,16 +1268,21 @@ public class MainActivity extends Activity {
 
     /** 360-Grad-Ansicht: das Körperteil um sich selbst drehen (z. B. Arm von Innen- auf Außenseite). */
     void koerperDrehenDialog(final DesignView dv) {
-        String[] z = null;
-        try {
-            File f = designDatei("koerper.txt");
-            if (f.exists()) {
-                byte[] bb = new byte[(int) f.length()];
-                try (java.io.FileInputStream in = new java.io.FileInputStream(f)) { in.read(bb); }
-                z = new String(bb, "UTF-8").split(";");
-            }
-        } catch (Throwable t) { z = null; }
-        if (z == null || z.length < 3) { toast("Zum Drehen zuerst ein Körperteil wählen (Arm, Bein, Kopf, ganzer Körper)"); return; }
+        String info = sp.getString("koerperInfo", "");
+        String[] z = info.split(";");
+        if (z.length < 3) {
+            // Nichts gemerkt: gleich hier fragen, was gedreht werden soll
+            final String[] namen = {"Arm", "Bein", "Kopf", "Ganzer Körper"};
+            final String[] saetze = {"arm", "bein", "kopf", "ganz"};
+            final String[] start = {"3", "0", "0", "0"};
+            dialog().setTitle("Was soll sich drehen?").setItems(namen, (d, w) -> {
+                sp.edit().putString("koerperInfo", saetze[w] + ";" + start[w] + ";" + hautTon).apply();
+                Bitmap o = koerperHintergrund(koerperDatei(null, saetze[w], Integer.parseInt(start[w])), hautTon);
+                if (o != null) dv.armErsetzen(o);
+                koerperDrehenDialog(dv);
+            }).show();
+            return;
+        }
         final String satz = z[0]; final int ton = Integer.parseInt(z[2]);
         final int[] fr = {Integer.parseInt(z[1])};
         final LinearLayout b = new LinearLayout(this);
@@ -1295,9 +1298,7 @@ public class MainActivity extends Activity {
             Bitmap o = koerperHintergrund(koerperDatei(null, satz, fr[0]), ton);
             if (o != null) dv.armErsetzen(o);
             grad.setText((fr[0] * 30) + "°");
-            try (FileOutputStream fo = new FileOutputStream(designDatei("koerper.txt"))) {
-                fo.write((satz + ";" + fr[0] + ";" + ton).getBytes("UTF-8"));
-            } catch (Throwable t) { }
+            sp.edit().putString("koerperInfo", satz + ";" + fr[0] + ";" + ton).apply();
         };
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int p, boolean u) { if (u && p != fr[0]) { fr[0] = p; zeig.run(); } }
