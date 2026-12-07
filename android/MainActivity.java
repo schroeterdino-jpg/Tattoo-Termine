@@ -1394,7 +1394,9 @@ public class MainActivity extends Activity {
         final LinearLayout stifte = new LinearLayout(this);
         stifte.setVisibility(View.GONE);
         final TextView weiss = knopf(this, "Weiß ausblenden", EM, 0, TX, 13);
-        final TextView verf = knopf(this, "Verformen", PN, LN, TX, 13);
+        final TextView verf = knopf(this, "Ziehen", PN, LN, TX, 13);
+        final TextView dehn = knopf(this, "Dehnen", PN, LN, TX, 13);
+        final TextView rueck = knopf(this, "Rückgängig", PN, LN, EM2, 13);
         final TextView skizze = knopf(this, "Skizzieren", PN, LN, TX, 13);
         final TextView sch = knopf(this, "Ausschneiden", PN, LN, TX, 13);
         final TextView tl = knopf(this, "Teil löschen", PN, LN, EM2, 13);
@@ -1455,7 +1457,7 @@ public class MainActivity extends Activity {
             }
             dv.radieren = false; schalter(rad, false); rpz.setVisibility(View.GONE);
             dv.verformen = false; dv.skizzieren = false; dv.schneidenAbbruch();
-            schalter(verf, false); schalter(skizze, false); schalter(sch, false); stifte.setVisibility(View.GONE);
+            schalter(verf, false); schalter(dehn, false); schalter(skizze, false); schalter(sch, false); stifte.setVisibility(View.GONE);
             dv.markieren = true; dv.markFarbe = 1; mfarbe[0] = 0; mgroesse[0] = 1;
             schalter(fsm, true); mkz.setVisibility(View.VISIBLE);
             hinweis.setText("ANALYSIERE DAS BILD … EIN PAAR SEKUNDEN");
@@ -1476,7 +1478,7 @@ public class MainActivity extends Activity {
             markAus.run();
             if (dv.radieren) { radAus.run(); hinweis.setText("ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN"); return; }
             dv.radieren = true; dv.verformen = false; dv.skizzieren = false; dv.schneidenAbbruch();
-            schalter(rad, true); schalter(verf, false); schalter(skizze, false); schalter(sch, false);
+            schalter(rad, true); schalter(verf, false); schalter(dehn, false); schalter(skizze, false); schalter(sch, false);
             stifte.setVisibility(View.GONE); rpz.setVisibility(View.VISIBLE);
             hinweis.setText("MIT DEM FINGER ÜBER DAS TEIL WISCHEN · ES WIRD DURCHSICHTIG");
             dv.invalidate();
@@ -1501,7 +1503,7 @@ public class MainActivity extends Activity {
             } else {
                 dv.schneidenStart();
                 schalter(sch, true);
-                schalter(verf, false);
+                schalter(verf, false); schalter(dehn, false);
                 schalter(skizze, false);
                 stifte.setVisibility(View.GONE);
                 hinweis.setText("EIN TEIL MIT DEM FINGER GANZ UMKREISEN");
@@ -1517,17 +1519,34 @@ public class MainActivity extends Activity {
             schalter(weiss, dv.weissWeg);
         });
         verf.setOnClickListener(v -> {
+            boolean an = !(dv.verformen && !dv.dehnenModus);
             radAus.run();
-            dv.verformen = !dv.verformen;
-            if (dv.verformen) dv.skizzieren = false;
+            dv.verformen = an; dv.dehnenModus = false;
+            if (an) dv.skizzieren = false;
             dv.schneidenAbbruch();
             schalter(sch, false);
-            schalter(verf, dv.verformen);
+            schalter(verf, an); schalter(dehn, false);
             schalter(skizze, false);
             stifte.setVisibility(View.GONE);
-            hinweis.setText(dv.verformen ? "PUNKT ZIEHEN · UMGEBUNG GIBT WEICH NACH" : "ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN");
+            rpz.setVisibility(an ? View.VISIBLE : View.GONE);
+            hinweis.setText(an ? "STELLE ANFASSEN UND ZIEHEN · REGLER = GRÖSSE DER STELLE · REST BLEIBT" : "ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN");
             dv.invalidate();
         });
+        dehn.setOnClickListener(v -> {
+            boolean an = !(dv.verformen && dv.dehnenModus);
+            radAus.run();
+            dv.verformen = an; dv.dehnenModus = an;
+            if (an) dv.skizzieren = false;
+            dv.schneidenAbbruch();
+            schalter(sch, false);
+            schalter(dehn, an); schalter(verf, false);
+            schalter(skizze, false);
+            stifte.setVisibility(View.GONE);
+            rpz.setVisibility(View.GONE);
+            hinweis.setText(an ? "AM RAND ODER AN DER ECKE ZIEHEN · DIE GEGENSEITE BLEIBT" : "ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN");
+            dv.invalidate();
+        });
+        rueck.setOnClickListener(v -> { if (!dv.rueckgaengig()) toast("Nichts zum Rückgängig machen"); else hinweis.setText("RÜCKGÄNGIG GEMACHT"); });
         skizze.setOnClickListener(v -> {
             radAus.run();
             dv.skizzieren = !dv.skizzieren;
@@ -1535,24 +1554,27 @@ public class MainActivity extends Activity {
             dv.schneidenAbbruch();
             schalter(sch, false);
             schalter(skizze, dv.skizzieren);
-            schalter(verf, false);
+            schalter(verf, false); schalter(dehn, false);
             hinweis.setText("ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN");
             stifte.setVisibility(dv.skizzieren ? View.VISIBLE : View.GONE);
             dv.invalidate();
         });
         boolean ohneMotiv = leer || (motiv == null && !werkstatt);
         LinearLayout sz = new LinearLayout(this);
-        if (!ohneMotiv) { sz.addView(weiss, weight(1f, -2, 3)); sz.addView(verf, weight(1f, -2, 3)); sz.addView(plus, weight(1f, -2, 3)); }
+        if (!ohneMotiv) { sz.addView(weiss, weight(1.3f, -2, 3)); sz.addView(plus, weight(1f, -2, 3)); sz.addView(rueck, weight(1.3f, -2, 3)); }
         LinearLayout sz2 = new LinearLayout(this);
         if (!ohneMotiv) { sz2.addView(sch, weight(1f, -2, 3)); sz2.addView(tl, weight(1f, -2, 3)); }
         sz2.addView(skizze, weight(1f, -2, 3));
+        if (ohneMotiv) sz2.addView(rueck, weight(1f, -2, 3));
         LinearLayout sz3 = new LinearLayout(this);
         if (!ohneMotiv) { sz3.addView(rad, weight(1f, -2, 3)); sz3.addView(swb, weight(1f, -2, 3)); }
         LinearLayout sz4 = new LinearLayout(this);
-        if (!ohneMotiv) { sz4.addView(fsm, weight(1.2f, -2, 3)); sz4.addView(zh, weight(1f, -2, 3)); }
+        if (!ohneMotiv) { sz4.addView(dehn, weight(1f, -2, 3)); sz4.addView(verf, weight(1f, -2, 3)); }
+        LinearLayout sz5 = new LinearLayout(this);
+        if (!ohneMotiv) { sz5.addView(fsm, weight(1.2f, -2, 3)); sz5.addView(zh, weight(1f, -2, 3)); }
         if (!ohneMotiv) reg.addView(sz, lp(-1, -2, 0, 10, 0, 0));
         reg.addView(sz2, lp(-1, -2, 0, ohneMotiv ? 10 : 8, 0, 0));
-        if (!ohneMotiv) { reg.addView(sz3, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz4, lp(-1, -2, 0, 8, 0, 0)); reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0)); reg.addView(mkz, lp(-1, -2, 0, 6, 0, 0)); }
+        if (!ohneMotiv) { reg.addView(sz3, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz4, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz5, lp(-1, -2, 0, 8, 0, 0)); reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0)); reg.addView(mkz, lp(-1, -2, 0, 6, 0, 0)); }
 
         // Stift: Farben, Zurueck, Loeschen
         int[] farben = {0xFF111111, 0xFFFFFFFF, EM};
