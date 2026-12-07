@@ -29,6 +29,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     volatile float deckkraft = 0.85f;
     volatile boolean radieren = false;
     volatile boolean dehnen = false;
+    volatile boolean warpModus = false;
     volatile float pinsel = 0.05f;
     private Bitmap maske;
     private final java.util.ArrayList<Bitmap> rueck = new java.util.ArrayList<>();
@@ -52,7 +53,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     private volatile float groesse = 0.55f, winkel = 0f, seitenv = 1f;
 
     // OpenGL
-    private int prog = 0, aPos, aNrm, uVP, uSkin, uLight, uTex, uHas, uOp, uO, uR, uU, uF, uRahmen;
+    private int prog = 0, aPos, aNrm, uVP, uSkin, uLight, uTex, uHas, uOp, uO, uR, uU, uF, uRahmen, uWarp, uWarpOn;
     private int breite = 1, hoehe = 1;
     private volatile Bild grab;
 
@@ -65,7 +66,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     private static final String FS =
             "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
           + "varying vec3 vPos; varying vec3 vNrm;\n"
-          + "uniform vec3 uSkin; uniform vec3 uLight; uniform sampler2D uTex; uniform float uHas; uniform float uOp; uniform float uRahmen;\n"
+          + "uniform vec3 uSkin; uniform vec3 uLight; uniform sampler2D uTex; uniform float uHas; uniform float uOp; uniform float uRahmen; uniform sampler2D uWarp; uniform float uWarpOn;\n"
           + "uniform vec3 uO; uniform vec3 uR; uniform vec3 uU; uniform vec3 uF;\n"
           + "void main(){\n"
           + " vec3 n=normalize(vNrm);\n"
@@ -77,8 +78,11 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
           + "  vec2 t=vec2(dot(p,uR)+0.5, 0.5-dot(p,uU));\n"
           + "  if(t.x>0.0&&t.x<1.0&&t.y>0.0&&t.y<1.0){\n"
           + "   float face=smoothstep(0.05,0.4,-dot(n,uF));\n"
-          + "   vec4 tx=texture2D(uTex,t);\n"
-          + "   float a=clamp(tx.a,0.0,1.0)*face*uOp;\n"
+          + "   vec2 ts=t;\n"
+          + "   if(uWarpOn>0.5){ vec2 wo=(texture2D(uWarp,t).rg-0.5)*0.5; ts=t-wo; }\n"
+          + "   float ins=(ts.x>0.0&&ts.x<1.0&&ts.y>0.0&&ts.y<1.0)?1.0:0.0;\n"
+          + "   vec4 tx=texture2D(uTex,ts);\n"
+          + "   float a=clamp(tx.a,0.0,1.0)*face*uOp*ins;\n"
           + "   vec3 c=tx.a>0.003 ? tx.rgb/tx.a : vec3(0.0);\n"
           + "   c=mix(c,c*uSkin*1.4,0.25)*light;\n"
           + "   col=mix(col,c,a);\n"
@@ -206,12 +210,13 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     // ------------------------------------------------------------------ Tattoo-Modus
     void radieren(boolean an) {
         radieren = an;
-        if (an) dehnen = false;
+        if (an) { dehnen = false; warpModus = false; }
         if (an) tattooModus = false;
         requestRender();
     }
 
     void radierZurueck() {
+        if (warpModus) { warpZurueck(); return; }
         synchronized (this) {
             if (rueck.isEmpty()) return;
             maske = rueck.remove(rueck.size() - 1);
@@ -262,8 +267,98 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
 
     void dehnen(boolean an) {
         dehnen = an && hat;
-        if (dehnen) { tattooModus = false; radieren = false; }
+        if (dehnen) { tattooModus = false; radieren = false; warpModus = false; }
         requestRender();
+    }
+
+    // ------------------------------------------------------------------ Ziehen (einzelne Stellen verformen)
+    private static final int GN = 64;
+    private final float[] wx = new float[GN * GN], wy = new float[GN * GN];
+    private final java.util.ArrayList<float[]> wStapel = new java.util.ArrayList<>();
+    private volatile boolean warpNeu = false, warpAktiv = false;
+    private int warpTex = 0;
+    private float wlx = -1, wly = -1;
+
+    void warpModus(boolean an) {
+        warpModus = an && hat;
+        if (warpModus) { tattooModus = false; radieren = false; dehnen = false; }
+        requestRender();
+    }
+
+    private void warpZurueck() {
+        if (wStapel.isEmpty()) return;
+        float[] a = wStapel.remove(wStapel.size() - 1);
+        System.arraycopy(a, 0, wx, 0, GN * GN);
+        System.arraycopy(a, GN * GN, wy, 0, GN * GN);
+        warpNeu = true;
+        requestRender();
+    }
+
+    private void warpTouch(MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN: {
+                wlx = -1;
+                float[] h = treffer(e.getX(), e.getY());
+                if (h != null) {
+                    float[] t = texKoord(h);
+                    wlx = t[0]; wly = t[1];
+                    float[] sich = new float[2 * GN * GN];
+                    System.arraycopy(wx, 0, sich, 0, GN * GN);
+                    System.arraycopy(wy, 0, sich, GN * GN, GN * GN);
+                    wStapel.add(sich);
+                    if (wStapel.size() > 15) wStapel.remove(0);
+                }
+                break;
+            }
+            case MotionEvent.ACTION_MOVE: {
+                if (e.getPointerCount() >= 2 || wlx < 0) break;
+                float[] h = treffer(e.getX(), e.getY());
+                if (h == null) { wlx = -1; break; }
+                float[] t = texKoord(h);
+                float dx = t[0] - wlx, dy = t[1] - wly;
+                float W = groesse, Hh = groesse * seitenv;
+                float R = Math.max(0.03f, pinsel * 3f);
+                for (int gy = 0; gy < GN; gy++) for (int gx = 0; gx < GN; gx++) {
+                    float rx = (gx / (GN - 1f) - wlx) * W, ry = (gy / (GN - 1f) - wly) * Hh;
+                    float r2 = (rx * rx + ry * ry) / (R * R);
+                    if (r2 >= 1f) continue;
+                    float f = (1f - r2) * (1f - r2);
+                    int i = gy * GN + gx;
+                    wx[i] = Math.max(-0.24f, Math.min(0.24f, wx[i] + dx * f));
+                    wy[i] = Math.max(-0.24f, Math.min(0.24f, wy[i] + dy * f));
+                }
+                wlx = t[0]; wly = t[1];
+                warpAktiv = true; warpNeu = true;
+                break;
+            }
+            default: wlx = -1; break;
+        }
+    }
+
+    private void warpHochladen() {
+        if (warpTex == 0) {
+            int[] a = new int[1];
+            GLES20.glGenTextures(1, a, 0);
+            warpTex = a[0];
+        }
+        ByteBuffer bb = ByteBuffer.allocateDirect(GN * GN * 4);
+        for (int i = 0; i < GN * GN; i++) {
+            bb.put((byte) Math.round((wx[i] / 0.5f + 0.5f) * 255f));
+            bb.put((byte) Math.round((wy[i] / 0.5f + 0.5f) * 255f));
+            bb.put((byte) 0);
+            bb.put((byte) 255);
+        }
+        bb.position(0);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, warpTex);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+        GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1);
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, GN, GN, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, bb);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        warpNeu = false;
     }
 
     // Dehnen: am Rand oder an der Ecke des Tattoos ziehen
@@ -333,6 +428,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     void modus(boolean tattoo) {
         radieren = false;
         dehnen = false;
+        warpModus = false;
         tattooModus = tattoo;
         if (tattoo) {
             kameraAchsen(baseR, baseU, vor);
@@ -357,6 +453,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     @Override public boolean onTouchEvent(MotionEvent e) {
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
         if (dehnen && hat) { dehnenTouch(e); requestRender(); return true; }
+        if (warpModus && hat) { warpTouch(e); requestRender(); return true; }
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 lx = e.getX(); ly = e.getY(); ld = 0; ziehen = false;
@@ -443,6 +540,9 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
         uHas = GLES20.glGetUniformLocation(prog, "uHas");
         uOp = GLES20.glGetUniformLocation(prog, "uOp");
         uRahmen = GLES20.glGetUniformLocation(prog, "uRahmen");
+        uWarp = GLES20.glGetUniformLocation(prog, "uWarp");
+        uWarpOn = GLES20.glGetUniformLocation(prog, "uWarpOn");
+        warpTex = 0; warpNeu = true;
         uO = GLES20.glGetUniformLocation(prog, "uO");
         uR = GLES20.glGetUniformLocation(prog, "uR");
         uU = GLES20.glGetUniformLocation(prog, "uU");
@@ -511,7 +611,15 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
             boolean zeigen = hat && tex != 0;
             GLES20.glUniform1f(uHas, zeigen ? 1f : 0f);
             GLES20.glUniform1f(uOp, deckkraft);
-            GLES20.glUniform1f(uRahmen, dehnen ? 1f : 0f);
+            GLES20.glUniform1f(uRahmen, (dehnen || warpModus) ? 1f : 0f);
+            if (warpNeu) warpHochladen();
+            GLES20.glUniform1f(uWarpOn, (warpAktiv && warpTex != 0) ? 1f : 0f);
+            if (warpTex != 0) {
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, warpTex);
+                GLES20.glUniform1i(uWarp, 1);
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            }
             if (zeigen) {
                 double w = Math.toRadians(winkel);
                 float c = (float) Math.cos(w), s = (float) Math.sin(w);
