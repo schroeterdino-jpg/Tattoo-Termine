@@ -67,6 +67,18 @@ public class DesignView extends View {
         return new float[]{x0, y0, x1, y1};
     }
     private float ansicht = 1f;
+    /** Ansicht zoomen: Foto vergroessern und verschieben (zwei Finger), ohne das Motiv anzufassen. */
+    boolean ansichtModus = false;
+    private float vz = 1f, vx = 0f, vy = 0f, vld = 0f, vlx, vly;
+
+    void ansichtZurueck() { vz = 1f; vx = 0f; vy = 0f; invalidate(); }
+    boolean ansichtGezoomt() { return vz > 1.01f; }
+
+    private void ansichtKlemmen() {
+        if (vz <= 1.01f) { vz = 1f; vx = 0f; vy = 0f; return; }
+        vx = Math.max(getWidth() * (1 - vz), Math.min(0f, vx));
+        vy = Math.max(getHeight() * (1 - vz), Math.min(0f, vy));
+    }
     private final Paint punkt = new Paint(Paint.ANTI_ALIAS_FLAG);
     int deckkraft = 178;
     int stiftFarbe = 0xFF111111;
@@ -588,6 +600,8 @@ public class DesignView extends View {
         ansicht = (verformen && !skizzieren) ? 0.8f : 1f;
         c.save();
         c.scale(ansicht, ansicht, getWidth() / 2f, getHeight() / 2f);
+        c.translate(vx, vy);
+        c.scale(vz, vz);
         zeichne(c, true);
         c.restore();
     }
@@ -759,12 +773,55 @@ public class DesignView extends View {
     // ------------------------------------------------------------------ Beruehrung
     @Override public boolean onTouchEvent(MotionEvent ev) {
         MotionEvent e = MotionEvent.obtain(ev);
-        if (verformen && !skizzieren) {
-            Matrix m = new Matrix();
-            m.setScale(1f / 0.8f, 1f / 0.8f, getWidth() / 2f, getHeight() / 2f);
-            e.transform(m);
+        float a = (verformen && !skizzieren) ? 0.8f : 1f;
+        if (ansichtModus) {
+            Matrix m0 = new Matrix();
+            m0.setScale(1f / a, 1f / a, getWidth() / 2f, getHeight() / 2f);
+            e.transform(m0);
+            try { return ansichtTouch(e); } finally { e.recycle(); }
         }
+        Matrix m = new Matrix();
+        m.postScale(vz, vz);
+        m.postTranslate(vx, vy);
+        m.postScale(a, a, getWidth() / 2f, getHeight() / 2f);
+        Matrix inv = new Matrix();
+        if (m.invert(inv)) e.transform(inv);
         try { return verarbeite(e); } finally { e.recycle(); }
+    }
+
+    private boolean ansichtTouch(MotionEvent e) {
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+        int n = e.getPointerCount();
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                vlx = e.getX(); vly = e.getY(); vld = 0; break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                if (n == 2) { vld = abstand(e); vlx = (e.getX(0) + e.getX(1)) / 2f; vly = (e.getY(0) + e.getY(1)) / 2f; }
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (n >= 2) {
+                    float d = abstand(e);
+                    float fx = (e.getX(0) + e.getX(1)) / 2f, fy = (e.getY(0) + e.getY(1)) / 2f;
+                    if (vld > 0) {
+                        float nz = Math.max(1f, Math.min(8f, vz * d / vld));
+                        float k = nz / vz;
+                        vx = fx - (vlx - vx) * k;
+                        vy = fy - (vly - vy) * k;
+                        vz = nz;
+                    }
+                    vld = d; vlx = fx; vly = fy;
+                } else if (vz > 1f) {
+                    vx += e.getX() - vlx; vy += e.getY() - vly; vlx = e.getX(); vly = e.getY();
+                }
+                ansichtKlemmen();
+                break;
+            case MotionEvent.ACTION_POINTER_UP:
+                if (n == 2) { int rest = e.getActionIndex() == 0 ? 1 : 0; vlx = e.getX(rest); vly = e.getY(rest); vld = 0; }
+                break;
+            default: break;
+        }
+        invalidate();
+        return true;
     }
 
     private boolean verarbeite(MotionEvent e) {
