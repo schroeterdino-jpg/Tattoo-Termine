@@ -1233,7 +1233,7 @@ public class MainActivity extends Activity {
         w.addView(vor, lp(-1, 0, 0, 10, 0, 0));
         ((LinearLayout.LayoutParams) vor.getLayoutParams()).weight = 1f;
 
-        final int[] wert = {45, 2};
+        final int[] wert = {50, 2, 40};
         final Bitmap[] ergebnis = {null};
         final int[] lauf = {0};
         final TextView hinweis = tv(this, "", 12, GR, false);
@@ -1241,7 +1241,7 @@ public class MainActivity extends Activity {
             final int nr = ++lauf[0];
             hinweis.setText("Rechne …");
             bg.execute(() -> {
-                final Bitmap r = Stencil.umriss(quelle, wert[0], wert[1]);
+                final Bitmap r = Stencil.umriss(quelle, wert[0], wert[1], wert[2]);
                 runOnUiThread(() -> {
                     if (nr != lauf[0]) return;
                     ergebnis[0] = r; vor.setImageBitmap(r); hinweis.setText("");
@@ -1249,18 +1249,18 @@ public class MainActivity extends Activity {
             });
         };
 
-        final String[] namen = {"Genauigkeit (mehr Linien)", "Linienstärke"};
-        final int[] maxw = {100, 5};
-        for (int k = 0; k < 2; k++) {
+        final String[] namen = {"Details (mehr Linien)", "Linienstärke", "Körnung glätten"};
+        final int[] maxw = {100, 5, 100};
+        for (int k = 0; k < 3; k++) {
             final int kk = k;
             w.addView(tv(this, namen[k], 13, TX, false), lp(-1, -2, 0, 10, 0, 0));
             SeekBar sb = new SeekBar(this);
             sb.setMax(maxw[k]);
-            sb.setProgress(k == 0 ? wert[0] : wert[1] - 1);
+            sb.setProgress(k == 1 ? wert[1] - 1 : wert[k]);
             sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 public void onProgressChanged(SeekBar s2, int p, boolean u) { }
                 public void onStartTrackingTouch(SeekBar s2) { }
-                public void onStopTrackingTouch(SeekBar s2) { wert[kk] = kk == 0 ? s2.getProgress() : s2.getProgress() + 1; rechnen.run(); }
+                public void onStopTrackingTouch(SeekBar s2) { wert[kk] = kk == 1 ? s2.getProgress() + 1 : s2.getProgress(); rechnen.run(); }
             });
             w.addView(sb, new LinearLayout.LayoutParams(-1, -2));
         }

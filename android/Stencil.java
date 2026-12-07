@@ -22,9 +22,13 @@ import java.io.FileOutputStream;
 /** Umriss-Zeichnung: nur schwarze Linien auf Weiß, zum Ausdrucken. */
 public class Stencil {
 
-    /** detail 0..100 (mehr = mehr Linien), dick 1..6 (Linienstärke). Ergebnis: schwarz auf weiß, auf den Inhalt zugeschnitten. */
-    static Bitmap umriss(Bitmap quelle, int detail, int dick) {
-        int max = 1400;
+    /**
+     * Linienzeichnung aus einem Bild.
+     * detail 0..100: wie viele feine Linien, rausch 0..100: wie stark Haut, Körnung und Flecken geglättet werden,
+     * dick 1..6: Linienstärke. Ergebnis: schwarz auf weiß, auf den Inhalt zugeschnitten.
+     */
+    static Bitmap umriss(Bitmap quelle, int detail, int dick, int rausch) {
+        int max = 1600;
         float s = Math.min(1f, max / (float) Math.max(quelle.getWidth(), quelle.getHeight()));
         int w = Math.max(8, Math.round(quelle.getWidth() * s)), h = Math.max(8, Math.round(quelle.getHeight() * s));
         Bitmap kl = Bitmap.createScaledBitmap(quelle, w, h, true);
@@ -32,45 +36,111 @@ public class Stencil {
         kl.getPixels(px, 0, w, 0, 0, w, h);
         float[] g = new float[w * h];
         float[] a = new float[w * h];
+        int durchsichtig = 0;
         for (int i = 0; i < px.length; i++) {
             int p = px[i];
             float al = Color.alpha(p) / 255f;
+            if (al < 0.98f) durchsichtig++;
             float gr = 0.299f * Color.red(p) + 0.587f * Color.green(p) + 0.114f * Color.blue(p);
             g[i] = gr * al + 255f * (1 - al);
             a[i] = al * 255f;
         }
-        g = weich(g, w, h);
-        float schwelle = 70f - 0.62f * detail; // detail 0 -> 70, 100 -> 8
-        boolean[] kante = new boolean[w * h];
-        for (int y = 1; y < h - 1; y++) {
-            for (int x = 1; x < w - 1; x++) {
+        float f = Math.max(0.7f, Math.max(w, h) / 1400f);
+        float eff = 45f + 0.6f * detail;                       // Regler 0..100 -> 45..105
+        float s1 = (0.8f + rausch / 100f * 1.8f) * f;           // Glättung gegen Körnung
+        float s2 = (3f + (100f - eff) * 0.10f) * f;             // Größe der Umgebung
+        float thr = 7f + (100f - eff) * 0.30f;                  // Mindest-Kontrast
+        float[] g1 = gauss(g, w, h, s1);
+        float[] loc = gauss(g1, w, h, s2);
+        boolean[] schwach = new boolean[w * h];
+        boolean[] stark = new boolean[w * h];
+        for (int i = 0; i < g1.length; i++) {
+            float d = loc[i] - g1[i];                           // > 0: dunkler als die Umgebung
+            schwach[i] = d > thr * 0.6f || d < -thr * 1.8f;
+            stark[i] = d > thr * 1.35f || d < -thr * 3.2f;
+        }
+        // Rand des Motivs (bei durchsichtigem Hintergrund) immer als Linie
+        if (durchsichtig > w * h / 100) {
+            for (int y = 1; y < h - 1; y++) for (int x = 1; x < w - 1; x++) {
                 int i = y * w + x;
-                float gx = -g[i - w - 1] - 2 * g[i - 1] - g[i + w - 1] + g[i - w + 1] + 2 * g[i + 1] + g[i + w + 1];
-                float gy = -g[i - w - 1] - 2 * g[i - w] - g[i - w + 1] + g[i + w - 1] + 2 * g[i + w] + g[i + w + 1];
-                float m = (float) Math.sqrt(gx * gx + gy * gy) / 4f;
                 float ax = a[i + 1] - a[i - 1], ay = a[i + w] - a[i - w];
-                float am = (float) Math.sqrt(ax * ax + ay * ay) / 2f;
-                kante[i] = m > schwelle || am > 60f;
+                if (ax * ax + ay * ay > 100f * 100f) { schwach[i] = true; stark[i] = true; }
             }
         }
-        // ganz kleine Flecken weg
-        kante = flecken(kante, w, h, 6 + (100 - detail) / 8);
-        int r = Math.max(0, Math.round(dick * Math.max(w, h) / 1400f) + dick / 2 - 1);
-        boolean[] d = r > 0 ? dilatieren(kante, w, h, r) : kante;
+        // Hysterese: schwache Linienstücke bleiben nur, wenn sie an starke grenzen (ergibt durchgehende Linien)
+        boolean[] kante = new boolean[w * h];
+        int[] stapel = new int[w * h];
+        for (int sIdx = 0; sIdx < stark.length; sIdx++) {
+            if (!stark[sIdx] || kante[sIdx] || !schwach[sIdx]) continue;
+            int sp = 0;
+            stapel[sp++] = sIdx; kante[sIdx] = true;
+            while (sp > 0) {
+                int i = stapel[--sp];
+                int x = i % w, y = i / w;
+                for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+                    int nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                    int j = ny * w + nx;
+                    if (schwach[j] && !kante[j]) { kante[j] = true; stapel[sp++] = j; }
+                }
+            }
+        }
+        int mn = Math.max(6, Math.round(w * (float) h / 90000f * (1f + rausch / 40f)));
+        kante = flecken(kante, w, h, mn);
+        int r = Math.round((dick - 1) * 0.7f * f);
+        boolean[] d2 = r > 0 ? dilatieren(kante, w, h, r) : kante;
         int minX = w, minY = h, maxX = -1, maxY = -1;
-        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (d[y * w + x]) {
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (d2[y * w + x]) {
             if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
         }
         if (maxX < 0) { Bitmap leer = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888); leer.eraseColor(Color.WHITE); return leer; }
-        int rand = 6;
+        int rand = 8;
         int ox = Math.max(0, minX - rand), oy = Math.max(0, minY - rand);
         int bw = Math.min(w, maxX + rand + 1) - ox, bh = Math.min(h, maxY + rand + 1) - oy;
+        // weiche Kanten (Anti-Aliasing) für saubere Linien im Druck
+        float[] m = new float[bw * bh];
+        for (int y = 0; y < bh; y++) for (int x = 0; x < bw; x++) m[y * bw + x] = d2[(y + oy) * w + x + ox] ? 1f : 0f;
+        m = boxen(m, bw, bh, 1);
         int[] out = new int[bw * bh];
-        for (int y = 0; y < bh; y++) for (int x = 0; x < bw; x++)
-            out[y * bw + x] = d[(y + oy) * w + x + ox] ? Color.BLACK : Color.WHITE;
+        for (int i = 0; i < out.length; i++) {
+            int v = 255 - Math.round(255f * Math.min(1f, m[i] * 1.7f));
+            out[i] = Color.rgb(v, v, v);
+        }
         Bitmap res = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
         res.setPixels(out, 0, bw, 0, 0, bw, bh);
         return res;
+    }
+
+    /** Annäherung an einen Gauß-Weichzeichner mit drei Kastenfiltern. */
+    static float[] gauss(float[] src, int w, int h, float sigma) {
+        int r = Math.max(1, Math.round(((float) Math.sqrt(4 * sigma * sigma + 1) - 1) / 2f));
+        float[] a = src;
+        for (int i = 0; i < 3; i++) a = boxen(a, w, h, r);
+        return a;
+    }
+
+    /** Kastenfilter (Radius r, Rand wird verlängert), waagerecht und senkrecht. */
+    static float[] boxen(float[] src, int w, int h, int r) {
+        float[] t = new float[src.length], o = new float[src.length];
+        float inv = 1f / (2 * r + 1);
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            float sum = 0;
+            for (int k = -r; k <= r; k++) sum += src[row + Math.min(w - 1, Math.max(0, k))];
+            for (int x = 0; x < w; x++) {
+                t[row + x] = sum * inv;
+                sum += src[row + Math.min(w - 1, x + r + 1)] - src[row + Math.max(0, x - r)];
+            }
+        }
+        for (int x = 0; x < w; x++) {
+            float sum = 0;
+            for (int k = -r; k <= r; k++) sum += t[Math.min(h - 1, Math.max(0, k)) * w + x];
+            for (int y = 0; y < h; y++) {
+                o[y * w + x] = sum * inv;
+                sum += t[Math.min(h - 1, y + r + 1) * w + x] - t[Math.max(0, y - r) * w + x];
+            }
+        }
+        return o;
     }
 
     static float[] weich(float[] g, int w, int h) {
