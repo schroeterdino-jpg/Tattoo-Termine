@@ -172,6 +172,37 @@ public class DesignView extends View {
         invalidate();
     }
 
+    /** Macht aus dem Motiv schwarze Tinte: Linien werden schwarz, Untergrund (hell, dunkel oder grau) wird durchsichtig. */
+    void tinte() {
+        Teil t = aktiv();
+        if (t == null) return;
+        merke();
+        int w = t.orig.getWidth(), h = t.orig.getHeight();
+        int[] px = new int[w * h];
+        t.orig.getPixels(px, 0, w, 0, 0, w, h);
+        float[] lum = new float[w * h];
+        for (int i = 0; i < px.length; i++) {
+            int p = px[i];
+            lum[i] = (0.299f * ((p >> 16) & 255) + 0.587f * ((p >> 8) & 255) + 0.114f * (p & 255)) / 255f;
+        }
+        // Untergrund = typische Helligkeit am Rand
+        float[] rand = new float[2 * (w + h)]; int k = 0;
+        for (int x = 0; x < w; x++) { rand[k++] = lum[x]; rand[k++] = lum[(h - 1) * w + x]; }
+        for (int y = 0; y < h; y++) { rand[k++] = lum[y * w]; rand[k++] = lum[y * w + w - 1]; }
+        java.util.Arrays.sort(rand);
+        float bgL = rand[rand.length / 2];
+        boolean hellLinien = bgL < 0.5f;
+        for (int i = 0; i < px.length; i++) {
+            float d = hellLinien ? lum[i] - bgL : bgL - lum[i];
+            float ink = Math.max(0f, Math.min(1f, (d - 0.22f) / 0.40f));
+            int a = Math.round(ink * ((px[i] >>> 24)));
+            px[i] = a << 24;
+        }
+        t.orig = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+        t.anzeige = anzeigeVon(t);
+        invalidate();
+    }
+
     /** Hell und Dunkel des gewaehlten Motivs tauschen (weisse Linien werden schwarz). */
     void umkehren() {
         Teil t = aktiv();

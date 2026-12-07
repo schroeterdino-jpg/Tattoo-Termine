@@ -910,7 +910,7 @@ public class MainActivity extends Activity {
         LinearLayout kopf = new LinearLayout(this);
         kopf.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout kt = new LinearLayout(this); kt.setOrientation(LinearLayout.VERTICAL);
-        kt.addView(tv(this, wahl != null ? "TIPPEN = EINFÜGEN" : "ZUM ZUSAMMENSETZEN", 11, EM, true));
+        kt.addView(tv(this, "TIPPEN = GROSS ANSEHEN", 11, EM, true));
         kt.addView(tv(this, "Vorlagen", 28, TX, true));
         kopf.addView(kt, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView zu = knopf(this, "Schließen", PN, LN, TX, 13);
@@ -940,7 +940,7 @@ public class MainActivity extends Activity {
             java.util.Arrays.sort(fs, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
             LinearLayout reihe = null;
             for (int i = 0; i < fs.length; i++) {
-                if (i % 3 == 0) { reihe = new LinearLayout(this); raster.addView(reihe, lp(-1, -2, 0, 0, 0, 8)); }
+                if (i % 2 == 0) { reihe = new LinearLayout(this); raster.addView(reihe, lp(-1, -2, 0, 0, 0, 8)); }
                 final File f = fs[i];
                 FrameLayout fl = new FrameLayout(this);
                 fl.setBackgroundColor(0xFFE9E5DA);
@@ -948,38 +948,21 @@ public class MainActivity extends Activity {
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 iv.setPadding(dp(6), dp(6), dp(6), dp(6));
                 fl.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-                bild(iv, f, dp(200));
-                fl.setOnClickListener(v -> {
-                    if (wahl != null) { dlg.dismiss(); wahl.accept(f); return; }
-                    dialog().setTitle("Vorlage")
-                            .setPositiveButton("Als Motiv wählen", (d, q) -> {
-                                bg.execute(() -> {
-                                    try {
-                                        java.io.FileInputStream in = new java.io.FileInputStream(f);
-                                        try (FileOutputStream o = new FileOutputStream(designDatei("motiv.png"))) {
-                                            byte[] buf = new byte[8192]; int n;
-                                            while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
-                                        } finally { in.close(); }
-                                        runOnUiThread(() -> { dlg.dismiss(); toast("Als Motiv gewählt"); tab = 2; navMarkieren(); tabDesign(); });
-                                    } catch (Throwable t) { runOnUiThread(() -> toast("Ging nicht")); }
-                                });
-                            })
-                            .setNeutralButton("Löschen", (d, q) -> { f.delete(); if (vorlagenNeu != null) vorlagenNeu.run(); })
-                            .setNegativeButton("Schließen", null).show();
-                });
+                bild(iv, f, dp(340));
+                fl.setOnClickListener(v -> vorlageGross(f, wahl, dlg));
                 fl.setOnLongClickListener(v -> {
                     dialog().setTitle("Vorlage löschen?")
                             .setPositiveButton("Löschen", (d, q) -> { f.delete(); if (vorlagenNeu != null) vorlagenNeu.run(); })
                             .setNegativeButton("Behalten", null).show();
                     return true;
                 });
-                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(110), 1f);
-                p.setMargins(0, 0, i % 3 == 2 ? 0 : dp(8), 0);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(170), 1f);
+                p.setMargins(0, 0, i % 2 == 1 ? 0 : dp(8), 0);
                 reihe.addView(fl, p);
-                if (i == fs.length - 1) for (int k = i % 3 + 1; k < 3; k++) {
+                if (i == fs.length - 1) for (int k = i % 2 + 1; k < 2; k++) {
                     View leer = new View(this);
-                    LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, dp(110), 1f);
-                    p2.setMargins(0, 0, k == 2 ? 0 : dp(8), 0);
+                    LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, dp(170), 1f);
+                    p2.setMargins(0, 0, 0, 0);
                     reihe.addView(leer, p2);
                 }
             }
@@ -987,6 +970,91 @@ public class MainActivity extends Activity {
         vorlagenNeu = fuellen;
         dlg.setOnDismissListener(d -> vorlagenNeu = null);
         fuellen.run();
+        dlg.setContentView(w);
+        dlg.show();
+    }
+
+
+    /** Zoombares Bild (Zwei-Finger-Zoom, Verschieben) fuer die Grossansicht. */
+    static class ZoomBild extends ImageView {
+        final Matrix m = new Matrix();
+        final android.view.ScaleGestureDetector sg;
+        float lx, ly; boolean init; float min = 1f;
+        ZoomBild(Context c) {
+            super(c);
+            setScaleType(ScaleType.MATRIX);
+            sg = new android.view.ScaleGestureDetector(c, new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                @Override public boolean onScale(android.view.ScaleGestureDetector d) {
+                    float[] v = new float[9]; m.getValues(v);
+                    float ziel = Math.max(min, Math.min(min * 8f, v[Matrix.MSCALE_X] * d.getScaleFactor()));
+                    float f = ziel / v[Matrix.MSCALE_X];
+                    m.postScale(f, f, d.getFocusX(), d.getFocusY());
+                    setImageMatrix(m); return true;
+                }
+            });
+        }
+        void passen() {
+            if (getDrawable() == null || getWidth() == 0) return;
+            float dw = getDrawable().getIntrinsicWidth(), dh = getDrawable().getIntrinsicHeight();
+            min = Math.min(getWidth() / dw, getHeight() / dh);
+            m.reset(); m.postScale(min, min);
+            m.postTranslate((getWidth() - dw * min) / 2f, (getHeight() - dh * min) / 2f);
+            setImageMatrix(m); init = true;
+        }
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { super.onSizeChanged(w, h, ow, oh); passen(); }
+        @Override public void setImageBitmap(Bitmap b) { super.setImageBitmap(b); init = false; post(this::passen); }
+        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+            sg.onTouchEvent(e);
+            if (e.getPointerCount() == 1 && !sg.isInProgress()) {
+                if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) { lx = e.getX(); ly = e.getY(); }
+                else if (e.getActionMasked() == android.view.MotionEvent.ACTION_MOVE) {
+                    m.postTranslate(e.getX() - lx, e.getY() - ly); lx = e.getX(); ly = e.getY(); setImageMatrix(m);
+                }
+            } else if (e.getActionMasked() == android.view.MotionEvent.ACTION_POINTER_UP || e.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
+                int i = e.getActionIndex() == 0 ? 1 : 0;
+                if (e.getPointerCount() > 1) { lx = e.getX(i); ly = e.getY(i); }
+            }
+            return true;
+        }
+    }
+
+    /** Eine Vorlage gross ansehen (zoomen), dann einfuegen, als Motiv waehlen oder loeschen. */
+    void vorlageGross(final File f, final java.util.function.Consumer<File> wahl, final Dialog liste) {
+        final Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        LinearLayout w = new LinearLayout(this);
+        w.setOrientation(LinearLayout.VERTICAL);
+        w.setBackgroundColor(0xFFE9E5DA);
+        final ZoomBild zb = new ZoomBild(this);
+        w.addView(zb, new LinearLayout.LayoutParams(-1, 0, 1f));
+        bg.execute(() -> {
+            final Bitmap b = laden(f, 2000);
+            runOnUiThread(() -> { if (b != null) zb.setImageBitmap(b); });
+        });
+        LinearLayout leiste = new LinearLayout(this);
+        leiste.setBackgroundColor(BG);
+        leiste.setPadding(dp(12), dp(10), dp(12), dp(14));
+        TextView ok = knopf(this, wahl != null ? "Einfügen" : "Als Motiv wählen", EM, 0, TX, 14);
+        TextView lo = knopf(this, "Löschen", PN, LN, EM2, 14);
+        TextView zu = knopf(this, "Zurück", PN, LN, TX, 14);
+        leiste.addView(zu, weight(1f, -2, 4)); leiste.addView(lo, weight(1f, -2, 4)); leiste.addView(ok, weight(1.4f, -2, 0));
+        w.addView(leiste, new LinearLayout.LayoutParams(-1, -2));
+        zu.setOnClickListener(v -> dlg.dismiss());
+        lo.setOnClickListener(v -> dialog().setTitle("Vorlage löschen?")
+                .setPositiveButton("Löschen", (d, q) -> { f.delete(); dlg.dismiss(); if (vorlagenNeu != null) vorlagenNeu.run(); })
+                .setNegativeButton("Behalten", null).show());
+        ok.setOnClickListener(v -> {
+            if (wahl != null) { dlg.dismiss(); liste.dismiss(); wahl.accept(f); return; }
+            bg.execute(() -> {
+                try {
+                    java.io.FileInputStream in = new java.io.FileInputStream(f);
+                    try (FileOutputStream o = new FileOutputStream(designDatei("motiv.png"))) {
+                        byte[] buf = new byte[8192]; int n;
+                        while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+                    } finally { in.close(); }
+                    runOnUiThread(() -> { dlg.dismiss(); liste.dismiss(); toast("Als Motiv gewählt"); tab = 2; navMarkieren(); tabDesign(); });
+                } catch (Throwable t) { runOnUiThread(() -> toast("Ging nicht")); }
+            });
+        });
         dlg.setContentView(w);
         dlg.show();
     }
@@ -1920,12 +1988,14 @@ public class MainActivity extends Activity {
             });
             final TextView umk = knopf(this, "Hell/Dunkel", PN, LN, TX, 12);
             umk.setOnClickListener(v -> dv.umkehren());
+            final TextView tinte = knopf(this, "Schwarze Tinte", PN, LN, EM2, 12);
+            tinte.setOnClickListener(v -> dv.tinte());
             final TextView hgd = knopf(this, "Bild drehen", PN, LN, TX, 12);
             final TextView k360 = knopf(this, "360° Ansicht", PN, LN, EM2, 12);
             k360.setOnClickListener(v -> koerperDrehenDialog(dv));
             hgd.setOnClickListener(v -> hintergrundDrehenDialog(dv));
-            TextView[] ak = {k360, schrift, spieg, symm, umk, hgd, alsV, tl, zh};
-            String[] akn = {"360° Ansicht", "Schriftzug", "Spiegeln", "Symmetrie", "Hell/Dunkel", "Bild drehen", "Als Vorlage", "Teil löschen", "Zurückholen"};
+            TextView[] ak = {k360, tinte, schrift, spieg, symm, umk, hgd, alsV, tl, zh};
+            String[] akn = {"360° Ansicht", "Schwarze Tinte", "Schriftzug", "Spiegeln", "Symmetrie", "Hell/Dunkel", "Bild drehen", "Als Vorlage", "Teil löschen", "Zurückholen"};
             for (int i = 0; i < ak.length; i++) {
                 ak[i].setText(akn[i].toUpperCase());
                 ak[i].setPadding(dp(12), dp(10), dp(12), dp(10));
