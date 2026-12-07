@@ -32,6 +32,7 @@ jobs:
           cp android/*.java $J/
           mkdir -p app/app/src/main/assets
           cp android/schrift_*.ttf app/app/src/main/assets/
+          cp android/koerper_*.png app/app/src/main/assets/
           cp android/AndroidManifest.xml app/app/src/main/AndroidManifest.xml
           cp android/ic_launcher.png app/app/src/main/res/drawable-nodpi/ic_launcher.png
           cp android/file_paths.xml app/app/src/main/res/xml/file_paths.xml

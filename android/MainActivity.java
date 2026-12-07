@@ -1114,7 +1114,10 @@ public class MainActivity extends Activity {
                 "Aus Galerie", () -> {
                     Intent i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("image/*");
                     startActivityForResult(Intent.createChooser(i, "Foto der Körperstelle wählen"), R_ARM_GAL);
-                }), lp(-1, -2, 0, 0, 0, 14));
+                }), lp(-1, -2, 0, 0, 0, 8));
+        TextView kt = knopf(this, "Oder Körperteil-Vorlage wählen (Rücken, Arm, Bein, Kopf …)", PN, LN, EM2, 14);
+        kt.setOnClickListener(v -> koerperteilDialog());
+        c.addView(kt, lp(-1, -2, 0, 0, 0, 14));
         // 2 Motiv
         c.addView(schritt("2  ·  Motiv (das Design)", designDatei("motiv.png"), true,
                 "Aus Galerie", () -> {
@@ -1151,6 +1154,100 @@ public class MainActivity extends Activity {
         vb.setOnClickListener(v -> vorlagenDialog(null));
         c.addView(vb, lp(-1, -2, 0, 12, 0, 0));
         zeige(alsSeite(c), true);
+    }
+
+
+    // ------------------------------------------------------------------ Körperteil-Vorlagen
+    static final String[][] KTEILE = {
+        {"ganz_vorne", "Ganzer Körper vorne"}, {"ganz_hinten", "Ganzer Körper hinten"},
+        {"brust", "Brust / Bauch"}, {"ruecken", "Rücken"},
+        {"arm_vorne", "Arm vorne (Innenseite)"}, {"arm_hinten", "Arm hinten (Außenseite)"},
+        {"bein_vorne", "Bein vorne"}, {"bein_hinten", "Bein hinten"},
+        {"kopf_vorne", "Kopf vorne"}, {"kopf_hinten", "Kopf hinten"}};
+    static final String[] TON_NAME = {"Hell", "Mittel", "Dunkel"};
+    static final int[] TON_MUL = {0xFFFFFF, 0xD9B88C, 0x8C664D};
+    int hautTon = 0;
+
+    Bitmap koerperAsset(String n, int sample) {
+        try (java.io.InputStream in = getAssets().open("koerper_" + n + ".png")) {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = sample;
+            return android.graphics.BitmapFactory.decodeStream(in, null, o);
+        } catch (Throwable t) { return null; }
+    }
+
+    void koerperteilDialog() {
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(12), dp(8), dp(12), dp(8));
+        final TextView ton = knopf(this, "Hautton: " + TON_NAME[hautTon] + "  (tippen zum Wechseln)", PN, LN, TX, 13);
+        box.addView(ton, lp(-1, -2, 0, 0, 0, 10));
+        final LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        box.addView(grid, new LinearLayout.LayoutParams(-1, -2));
+        final android.app.AlertDialog[] dlg = new android.app.AlertDialog[1];
+        final Runnable[] fuellen = new Runnable[1];
+        fuellen[0] = () -> {
+            grid.removeAllViews();
+            LinearLayout zeile = null;
+            for (int i = 0; i < KTEILE.length; i++) {
+                if (i % 2 == 0) {
+                    zeile = new LinearLayout(this);
+                    grid.addView(zeile, lp(-1, -2, 0, 0, 0, 10));
+                }
+                final String id = KTEILE[i][0];
+                LinearLayout zelle = new LinearLayout(this);
+                zelle.setOrientation(LinearLayout.VERTICAL);
+                zelle.setGravity(Gravity.CENTER_HORIZONTAL);
+                zelle.setBackground(Ui.karte());
+                zelle.setPadding(dp(6), dp(6), dp(6), dp(8));
+                ImageView iv = new ImageView(this);
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                Bitmap th = koerperAsset(id, 4);
+                if (th != null) {
+                    iv.setImageBitmap(th);
+                    iv.setColorFilter(new android.graphics.LightingColorFilter(0xFF000000 | TON_MUL[hautTon], 0));
+                }
+                zelle.addView(iv, new LinearLayout.LayoutParams(-1, dp(130)));
+                zelle.addView(tv(this, KTEILE[i][1], 12, TX, false), lp(-2, -2, 0, 4, 0, 0));
+                zelle.setOnClickListener(v -> { if (dlg[0] != null) dlg[0].dismiss(); koerperteilWaehlen(id); });
+                zeile.addView(zelle, new LinearLayout.LayoutParams(0, -2, 1f));
+                if (i % 2 == 0) ((LinearLayout.LayoutParams) zelle.getLayoutParams()).rightMargin = dp(10);
+            }
+        };
+        ton.setOnClickListener(v -> {
+            hautTon = (hautTon + 1) % 3;
+            ton.setText("Hautton: " + TON_NAME[hautTon] + "  (tippen zum Wechseln)");
+            fuellen[0].run();
+        });
+        fuellen[0].run();
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        dlg[0] = dialog().setTitle("Körperteil wählen").setView(sv).setNegativeButton("Abbrechen", null).create();
+        dlg[0].show();
+    }
+
+    /** Legt das Körperteil als Hintergrund-Foto ab (wie ein Foto der Körperstelle). */
+    void koerperteilWaehlen(final String id) {
+        final int ton = hautTon;
+        bg.execute(() -> {
+            boolean ok = false;
+            Bitmap k = koerperAsset(id, 1);
+            if (k != null) {
+                int pad = Math.round(Math.max(k.getWidth(), k.getHeight()) * 0.12f);
+                Bitmap o = Bitmap.createBitmap(k.getWidth() + 2 * pad, k.getHeight() + 2 * pad, Bitmap.Config.ARGB_8888);
+                Canvas cv = new Canvas(o);
+                cv.drawColor(0xFF2A2724);
+                Paint pt = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+                pt.setColorFilter(new android.graphics.LightingColorFilter(0xFF000000 | TON_MUL[ton], 0));
+                cv.drawBitmap(k, pad, pad, pt);
+                try (FileOutputStream fo = new FileOutputStream(designDatei("arm.jpg"))) {
+                    ok = o.compress(Bitmap.CompressFormat.JPEG, 92, fo);
+                } catch (Throwable t) { ok = false; }
+            }
+            final boolean fin = ok;
+            runOnUiThread(() -> { if (fin) tabDesign(); else toast("Körperteil konnte nicht geladen werden"); });
+        });
     }
 
     View schritt(String titel, File datei, boolean motiv, String t1, final Runnable r1, String t2, final Runnable r2) {
