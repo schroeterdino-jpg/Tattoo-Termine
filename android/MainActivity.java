@@ -1389,6 +1389,8 @@ public class MainActivity extends Activity {
         rpz.addView(rz, new LinearLayout.LayoutParams(-2, -2));
         final TextView fsm = knopf(this, "Freistellen (Markieren)", PN, LN, EM2, 13);
         final TextView zh = knopf(this, "Teil zurückholen", PN, LN, EM2, 13);
+        final TextView fbs = knopf(this, "Freistellen (besser)", PN, LN, EM2, 13);
+        fbs.setOnClickListener(v -> freistellenBesser(dv, fbs, hinweis));
         final LinearLayout mkz = new LinearLayout(this);
         mkz.setOrientation(LinearLayout.VERTICAL);
         mkz.setVisibility(View.GONE);
@@ -1496,7 +1498,7 @@ public class MainActivity extends Activity {
         LinearLayout sz4 = new LinearLayout(this);
         if (!ohneMotiv) { sz4.addView(fst, weight(1f, -2, 3)); sz4.addView(fsm, weight(1.2f, -2, 3)); }
         LinearLayout sz5 = new LinearLayout(this);
-        if (!ohneMotiv) sz5.addView(zh, weight(1f, -2, 3));
+        if (!ohneMotiv) { sz5.addView(fbs, weight(1.2f, -2, 3)); sz5.addView(zh, weight(1f, -2, 3)); }
         if (!ohneMotiv) reg.addView(sz, lp(-1, -2, 0, 10, 0, 0));
         reg.addView(sz2, lp(-1, -2, 0, ohneMotiv ? 10 : 8, 0, 0));
         if (!ohneMotiv) { reg.addView(sz3, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz4, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz5, lp(-1, -2, 0, 8, 0, 0)); reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0)); reg.addView(mkz, lp(-1, -2, 0, 6, 0, 0)); }
@@ -1588,6 +1590,53 @@ public class MainActivity extends Activity {
             fertig.run();
             toast("Freistellen ging nicht");
         }
+    }
+
+    /** Freistellen mit ormbg: schneidet das Motiv sauber aus, auch die Luecken zwischen Federn. Einmaliger Download. */
+    void freistellenBesser(final DesignView dv, final TextView knopf, final TextView hinweis) {
+        final Bitmap b = dv.aktivBild();
+        if (b == null) { toast("Erst ein Motiv wählen"); return; }
+        if (!Ormbg.da(this)) {
+            dialog().setTitle("Einmaliger Download")
+                    .setMessage("Für das bessere Freistellen lädt die App einmalig ein Modell (ca. 176 MB). Am besten im WLAN. Danach geht es ohne Internet.")
+                    .setPositiveButton("Laden", (d, w) -> ormbgLaden(dv, knopf, hinweis))
+                    .setNegativeButton("Abbrechen", null).show();
+            return;
+        }
+        ormbgLaufen(dv, knopf, hinweis, b);
+    }
+
+    void ormbgLaden(final DesignView dv, final TextView knopf, final TextView hinweis) {
+        knopf.setText("LADE 0 %");
+        new Thread(() -> {
+            try {
+                Ormbg.laden(this, p -> runOnUiThread(() -> knopf.setText("LADE " + p + " %")));
+                runOnUiThread(() -> {
+                    knopf.setText("FREISTELLEN (BESSER)");
+                    Bitmap b2 = dv.aktivBild();
+                    if (b2 != null) ormbgLaufen(dv, knopf, hinweis, b2);
+                });
+            } catch (Throwable t) {
+                runOnUiThread(() -> { knopf.setText("FREISTELLEN (BESSER)"); toast("Download ging nicht. Internet an? Nochmal versuchen."); });
+            }
+        }).start();
+    }
+
+    void ormbgLaufen(final DesignView dv, final TextView knopf, final TextView hinweis, final Bitmap b) {
+        knopf.setText("SCHNEIDE AUS …");
+        hinweis.setText("DAS DAUERT EIN PAAR SEKUNDEN");
+        new Thread(() -> {
+            try {
+                final Bitmap fg = Ormbg.freistellen(this, b);
+                runOnUiThread(() -> {
+                    knopf.setText("FREISTELLEN (BESSER)");
+                    try { dv.aktivErsetzen(fg); hinweis.setText("FREIGESTELLT · MIT „STRICH ZURÜCK“ RÜCKGÄNGIG · MIT DEM RADIERER NACHARBEITEN"); }
+                    catch (Throwable t2) { toast("Freistellen ging nicht"); }
+                });
+            } catch (Throwable t) {
+                runOnUiThread(() -> { knopf.setText("FREISTELLEN (BESSER)"); toast("Freistellen ging nicht: " + t.getClass().getSimpleName()); });
+            }
+        }).start();
     }
 
     void designSpeichern(final DesignView dv) { designAblegen(dv.rendern()); }
