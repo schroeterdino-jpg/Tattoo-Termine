@@ -36,6 +36,10 @@ android {
 }
 
 dependencies {
+    constraints {
+        implementation('org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22')
+        implementation('org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22')
+    }
     // Nur fuer das sichere Teilen und Aufnehmen von Fotos (FileProvider)
     implementation 'androidx.core:core:1.12.0'
     // KI-Freistellung (Hauptmotiv ausschneiden), laeuft auf dem Handy
