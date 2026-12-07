@@ -1318,21 +1318,23 @@ public class MainActivity extends Activity {
         w.setBackgroundColor(BG);
         LinearLayout kopf = new LinearLayout(this);
         kopf.setGravity(Gravity.CENTER_VERTICAL);
-        kopf.setPadding(dp(20), dp(16), dp(20), dp(8));
+        kopf.setPadding(dp(14), dp(10), dp(14), dp(6));
         LinearLayout kt = new LinearLayout(this); kt.setOrientation(LinearLayout.VERTICAL);
-        final TextView hinweis = tv(this, (leer ? "SKIZZE" : werkstatt ? "MIT + MOTIV BILDER EINFÜGEN" : "ZIEHEN · DREHEN · ZOOMEN"), 11, EM, true);
+        final TextView hinweis = tv(this, (leer ? "SKIZZE" : werkstatt ? "MIT + MOTIV BILDER EINFÜGEN" : "ZIEHEN · DREHEN · ZOOMEN"), 10, EM, true);
         kt.addView(hinweis);
-        kt.addView(tv(this, werkstatt ? "Werkstatt" : "Design", 28, TX, true));
+        kt.addView(tv(this, werkstatt ? "Werkstatt" : "Design", 22, TX, true));
         kopf.addView(kt, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView zu = knopf(this, "Schließen", PN, LN, TX, 13);
+        final TextView zu = knopf(this, "Schließen", PN, LN, TX, 12);
         zu.setOnClickListener(v -> { if (zurueck != null) { Runnable r = zurueck; zurueck = null; r.run(); } });
-        kopf.addView(zu, new LinearLayout.LayoutParams(dp(112), -2));
         w.addView(kopf, new LinearLayout.LayoutParams(-1, -2));
-        w.addView(dv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        final LinearLayout mitte = new LinearLayout(this);
+        mitte.addView(dv, new LinearLayout.LayoutParams(0, -1, 1f));
+        w.addView(mitte, new LinearLayout.LayoutParams(-1, 0, 1f));
+        final boolean ohneMotivKopf = leer || (motiv == null && !werkstatt);
 
         LinearLayout reg = new LinearLayout(this);
         reg.setOrientation(LinearLayout.VERTICAL);
-        reg.setPadding(dp(20), dp(12), dp(20), dp(14));
+        reg.setPadding(dp(14), dp(6), dp(14), dp(10));
 
         // Durchsichtigkeit
         LinearLayout dz = new LinearLayout(this);
@@ -1543,29 +1545,81 @@ public class MainActivity extends Activity {
             dv.invalidate();
         });
         boolean ohneMotiv = leer || (motiv == null && !werkstatt);
-        LinearLayout sz = new LinearLayout(this);
-        if (!ohneMotiv) { sz.addView(weiss, weight(1.3f, -2, 3)); sz.addView(plus, weight(1f, -2, 3)); sz.addView(rueck, weight(1.3f, -2, 3)); }
-        LinearLayout sz2 = new LinearLayout(this);
-        if (!ohneMotiv) { sz2.addView(sch, weight(1f, -2, 3)); sz2.addView(tl, weight(1f, -2, 3)); }
-        sz2.addView(skizze, weight(1f, -2, 3));
-        if (ohneMotiv) sz2.addView(rueck, weight(1f, -2, 3));
-        LinearLayout sz3 = new LinearLayout(this);
-        if (!ohneMotiv) { sz3.addView(rad, weight(1f, -2, 3)); sz3.addView(swb, weight(1f, -2, 3)); sz3.addView(zoom, weight(0.7f, -2, 3)); }
-        LinearLayout sz4 = new LinearLayout(this);
-        if (!ohneMotiv) { sz4.addView(dehn, weight(1f, -2, 3)); sz4.addView(verf, weight(1f, -2, 3)); }
-        final TextView schrift = knopf(this, "Schriftzug", PN, LN, TX, 13);
-        final TextView spieg = knopf(this, "Spiegeln", PN, LN, TX, 13);
-        final TextView symm = knopf(this, "Symmetrie", PN, LN, TX, 13);
+        final TextView schrift = knopf(this, "Schriftzug", PN, LN, TX, 12);
+        final TextView spieg = knopf(this, "Spiegeln", PN, LN, TX, 12);
+        final TextView symm = knopf(this, "Symmetrie", PN, LN, TX, 12);
         schrift.setOnClickListener(v -> schriftzugDialog(dv));
         spieg.setOnClickListener(v -> { if (!dv.spiegeln()) toast("Erst ein Motiv wählen"); });
         symm.setOnClickListener(v -> { if (!dv.symmetrie()) toast("Erst ein Motiv wählen"); else toast("Spiegelkopie daneben gelegt"); });
-        LinearLayout sz6 = new LinearLayout(this);
-        if (!ohneMotiv) { sz6.addView(schrift, weight(1f, -2, 3)); sz6.addView(spieg, weight(1f, -2, 3)); sz6.addView(symm, weight(1f, -2, 3)); }
-        LinearLayout sz5 = new LinearLayout(this);
-        if (!ohneMotiv) { sz5.addView(fsm, weight(1.2f, -2, 3)); sz5.addView(zh, weight(1f, -2, 3)); }
-        if (!ohneMotiv) reg.addView(sz, lp(-1, -2, 0, 10, 0, 0));
-        reg.addView(sz2, lp(-1, -2, 0, ohneMotiv ? 10 : 8, 0, 0));
-        if (!ohneMotiv) { reg.addView(sz3, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz4, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz5, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz6, lp(-1, -2, 0, 8, 0, 0)); reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0)); reg.addView(mkz, lp(-1, -2, 0, 6, 0, 0)); }
+        if (ohneMotiv) {
+            LinearLayout sz2 = new LinearLayout(this);
+            sz2.addView(skizze, weight(1f, -2, 3));
+            sz2.addView(rueck, weight(1f, -2, 3));
+            reg.addView(sz2, lp(-1, -2, 0, 10, 0, 0));
+            kopf.addView(zu, new LinearLayout.LayoutParams(dp(104), -2));
+        } else {
+            kopf.addView(rueck, lp(dp(104), -2, 0, 0, 6, 0));
+            kopf.addView(zu, new LinearLayout.LayoutParams(dp(104), -2));
+            // Werkzeugleiste am rechten Rand (mit Wischen nach unten weitere Werkzeuge)
+            LinearLayout leiste = new LinearLayout(this);
+            leiste.setOrientation(LinearLayout.VERTICAL);
+            leiste.setPadding(dp(4), dp(4), dp(8), dp(4));
+            TextView[] wz = {verf, dehn, rad, fsm, sch, skizze, swb, zoom, weiss};
+            String[] kurz = {"Ziehen", "Dehnen", "Radieren", "Freistellen", "Ausschneiden", "Skizzieren", "Schw.-Weiß", "Zoom", "Weiß weg"};
+            for (int i = 0; i < wz.length; i++) {
+                wz[i].setText(kurz[i].toUpperCase());
+                wz[i].setPadding(dp(2), dp(12), dp(2), dp(12));
+                wz[i].setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, TypedValue.COMPLEX_UNIT_DIP);
+                leiste.addView(wz[i], lp(-1, -2, 0, i == 0 ? 0 : 6, 0, 0));
+            }
+            ScrollView ls = new ScrollView(this);
+            ls.setVerticalScrollBarEnabled(false);
+            ls.addView(leiste);
+            mitte.addView(ls, new LinearLayout.LayoutParams(dp(92), -1));
+
+            // Ebenen-Streifen: jedes Teil als kleines Bild
+            final LinearLayout ebenen = new LinearLayout(this);
+            ebenen.setGravity(Gravity.CENTER_VERTICAL);
+            HorizontalScrollView hs = new HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.addView(ebenen);
+            final Runnable ebenenNeu = () -> {
+                ebenen.removeAllViews();
+                for (int i = 0; i < dv.teileZahl(); i++) {
+                    final int k = i;
+                    ImageView iv = new ImageView(this);
+                    iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    iv.setPadding(dp(4), dp(4), dp(4), dp(4));
+                    iv.setImageBitmap(dv.teilThumb(i));
+                    iv.setBackground(new Ui.Cut(PN, i == dv.auswahl() ? EM : LN, 2, 8));
+                    iv.setOnClickListener(v -> dv.waehle(k));
+                    ebenen.addView(iv, lp(dp(58), dp(58), 0, 0, 8, 0));
+                }
+                plus.setPadding(dp(8), dp(10), dp(8), dp(10));
+                ebenen.addView(plus, lp(dp(58), dp(58), 0, 0, 0, 0));
+            };
+            dv.teileCb = ebenenNeu;
+            plus.setText("+");
+            plus.setAutoSizeTextTypeUniformWithConfiguration(9, 24, 1, TypedValue.COMPLEX_UNIT_DIP);
+            ebenenNeu.run();
+            reg.addView(hs, lp(-1, -2, 0, 4, 0, 0));
+            // Aktionen
+            LinearLayout akt = new LinearLayout(this);
+            TextView[] ak = {schrift, spieg, symm, tl, zh};
+            String[] akn = {"Schriftzug", "Spiegeln", "Symmetrie", "Teil löschen", "Zurückholen"};
+            for (int i = 0; i < ak.length; i++) {
+                ak[i].setText(akn[i].toUpperCase());
+                ak[i].setPadding(dp(12), dp(10), dp(12), dp(10));
+                ak[i].setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_DIP);
+                akt.addView(ak[i], lp(dp(96), dp(42), 0, 0, i < ak.length - 1 ? 6 : 0, 0));
+            }
+            HorizontalScrollView ahs = new HorizontalScrollView(this);
+            ahs.setHorizontalScrollBarEnabled(false);
+            ahs.addView(akt);
+            reg.addView(ahs, lp(-1, -2, 0, 8, 0, 0));
+            reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0));
+            reg.addView(mkz, lp(-1, -2, 0, 6, 0, 0));
+        }
 
         // Stift: Farben, Zurueck, Loeschen
         int[] farben = {0xFF111111, 0xFFFFFFFF, EM};
@@ -1598,7 +1652,7 @@ public class MainActivity extends Activity {
         });
         az.addView(sp1, weight(1f, -2, 3)); az.addView(wa, weight(1.2f, -2, 3));
         if (werkstatt) {
-            TextView fertig = knopf(this, "Als Motiv übernehmen", EM, 0, TX, 16);
+            TextView fertig = knopf(this, "Als Motiv übernehmen", EM, 0, TX, 14);
             fertig.setOnClickListener(v -> {
                 final Bitmap b = dv.motivRendern();
                 if (b == null) { toast("Noch kein Motiv da"); return; }
@@ -1609,16 +1663,17 @@ public class MainActivity extends Activity {
                     } catch (Throwable t) { runOnUiThread(() -> toast("Übernehmen ging nicht")); }
                 });
             });
-            reg.addView(fertig, lp(-1, -2, 0, 12, 0, 0));
-            TextView um = knopf(this, "Umriss zum Drucken", PN, LN, EM2, 14);
+            TextView um = knopf(this, "Umriss", PN, LN, EM2, 14);
             um.setOnClickListener(v -> {
                 Bitmap b = dv.motivRendern();
                 if (b == null) { toast("Noch kein Motiv da"); return; }
                 stencilZeigen(b);
             });
-            reg.addView(um, lp(-1, -2, 0, 8, 0, 0));
+            LinearLayout fz = new LinearLayout(this);
+            fz.addView(fertig, weight(1.4f, -2, 3)); fz.addView(um, weight(1f, -2, 3));
+            reg.addView(fz, lp(-1, -2, 0, 10, 0, 0));
         } else
-        reg.addView(az, lp(-1, -2, 0, 12, 0, 0));
+        reg.addView(az, lp(-1, -2, 0, 10, 0, 0));
         w.addView(reg, new LinearLayout.LayoutParams(-1, -2));
         zeige(w, false);
     }

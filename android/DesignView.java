@@ -595,7 +595,23 @@ public class DesignView extends View {
         }
     }
 
+    /** Wird (auf dem UI-Thread) gerufen, wenn sich Teile, Auswahl oder Bilder der Teile geaendert haben. */
+    Runnable teileCb;
+    private int teileSig = -1;
+    int teileZahl() { return teile.size(); }
+    int auswahl() { return sel; }
+    void waehle(int i) { if (i >= 0 && i < teile.size()) { sel = i; invalidate(); } }
+    Bitmap teilThumb(int i) {
+        if (i < 0 || i >= teile.size()) return null;
+        Bitmap b = teile.get(i).anzeige;
+        float f = 120f / Math.max(b.getWidth(), b.getHeight());
+        return Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * f)), Math.max(1, Math.round(b.getHeight() * f)), true);
+    }
+
     @Override protected void onDraw(Canvas c) {
+        int sig = teile.size() * 31 + sel;
+        for (Teil t : teile) sig = sig * 31 + System.identityHashCode(t.anzeige);
+        if (sig != teileSig) { teileSig = sig; if (teileCb != null) post(teileCb); }
         c.drawColor(0xFF120F0F);
         ansicht = (verformen && !skizzieren) ? 0.8f : 1f;
         c.save();
