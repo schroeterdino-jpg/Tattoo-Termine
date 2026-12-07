@@ -1364,7 +1364,7 @@ public class MainActivity extends Activity {
         b.addView(sb, lp(-1, -2, 0, 8, 0, 8));
         final Runnable zeig = () -> {
             Bitmap o = koerperHintergrund(koerperDatei(null, satz, fr[0]), ton);
-            if (o != null) dv.armErsetzen(o);
+            if (o != null) { dv.armErsetzen(o); dv.wickelFrame(fr[0]); }
             grad.setText((fr[0] * 30) + "°");
             sp.edit().putString("koerperInfo", satz + ";" + fr[0] + ";" + ton).apply();
         };
@@ -1990,12 +1990,14 @@ public class MainActivity extends Activity {
             umk.setOnClickListener(v -> dv.umkehren());
             final TextView tinte = knopf(this, "Schwarze Tinte", PN, LN, EM2, 12);
             tinte.setOnClickListener(v -> dv.tinte());
+            final TextView wick = knopf(this, "Umwickeln", PN, LN, EM2, 12);
+            wick.setOnClickListener(v -> umwickelnDialog(dv));
             final TextView hgd = knopf(this, "Bild drehen", PN, LN, TX, 12);
             final TextView k360 = knopf(this, "360° Ansicht", PN, LN, EM2, 12);
             k360.setOnClickListener(v -> koerperDrehenDialog(dv));
             hgd.setOnClickListener(v -> hintergrundDrehenDialog(dv));
-            TextView[] ak = {k360, tinte, schrift, spieg, symm, umk, hgd, alsV, tl, zh};
-            String[] akn = {"360° Ansicht", "Schwarze Tinte", "Schriftzug", "Spiegeln", "Symmetrie", "Hell/Dunkel", "Bild drehen", "Als Vorlage", "Teil löschen", "Zurückholen"};
+            TextView[] ak = {k360, wick, tinte, schrift, spieg, symm, umk, hgd, alsV, tl, zh};
+            String[] akn = {"360° Ansicht", "Umwickeln", "Schwarze Tinte", "Schriftzug", "Spiegeln", "Symmetrie", "Hell/Dunkel", "Bild drehen", "Als Vorlage", "Teil löschen", "Zurückholen"};
             for (int i = 0; i < ak.length; i++) {
                 ak[i].setText(akn[i].toUpperCase());
                 ak[i].setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -2067,6 +2069,72 @@ public class MainActivity extends Activity {
         zeige(w, false);
     }
 
+
+
+    /** Rand (links/rechts) des Koerperteils je Bildzeile fuer alle 12 Ansichten. */
+    int[][][] silhouetten(String satz) {
+        int[][] L = new int[12][], R = new int[12][];
+        for (int k = 0; k < 12; k++) {
+            Bitmap b = koerperAsset(koerperDatei(null, satz, k), 1);
+            if (b == null) return null;
+            int w = b.getWidth(), h = b.getHeight();
+            int pad = Math.round(Math.max(w, h) * 0.12f);
+            int[] px = new int[w * h];
+            b.getPixels(px, 0, w, 0, 0, w, h);
+            L[k] = new int[h + 2 * pad]; R[k] = new int[h + 2 * pad];
+            java.util.Arrays.fill(L[k], -1); java.util.Arrays.fill(R[k], -1);
+            for (int y = 0; y < h; y++) {
+                int l = -1, r = -1;
+                for (int x = 0; x < w; x++) if ((px[y * w + x] >>> 24) > 110) { if (l < 0) l = x; r = x; }
+                if (l >= 0) { L[k][y + pad] = l + pad; R[k][y + pad] = r + pad; }
+            }
+        }
+        return new int[][][]{L, R};
+    }
+
+    /** Motiv um Arm oder Bein legen (Zylinder): ein/aus und Breite. */
+    void umwickelnDialog(final DesignView dv) {
+        String[] z = sp.getString("koerperInfo", "").split(";");
+        if (z.length < 3 || !(z[0].equals("arm") || z[0].equals("bein"))) {
+            toast("Zum Umwickeln zuerst Arm oder Bein wählen");
+            return;
+        }
+        final String satz = z[0]; final int frame = Integer.parseInt(z[1]);
+        if (!dv.wickelBereit()) {
+            toast("Einen Moment …");
+            bg.execute(() -> {
+                final int[][][] si = silhouetten(satz);
+                runOnUiThread(() -> {
+                    if (si == null) { toast("Ging nicht"); return; }
+                    dv.wickelDaten(si[0], si[1], frame);
+                    umwickelnDialog(dv);
+                });
+            });
+            return;
+        }
+        final LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setPadding(dp(18), dp(10), dp(18), dp(6));
+        final TextView an = knopf(this, dv.wickelAn() ? "Um den Körper gelegt: AN" : "Um den Körper gelegt: AUS", dv.wickelAn() ? EM : PN, dv.wickelAn() ? 0 : LN, TX, 14);
+        b.addView(an, new LinearLayout.LayoutParams(-1, -2));
+        b.addView(tv(this, "BREITE DES MOTIVS RUM UM DEN KÖRPER", 11, GR, true), lp(-2, -2, 0, 14, 0, 0));
+        final SeekBar sb = new SeekBar(this);
+        sb.setMax(100);
+        sb.setProgress(Math.max(0, Math.min(100, Math.round((dv.wickelBreite() - 0.3f) / 2.2f * 100f))));
+        sb.setProgressTintList(ColorStateList.valueOf(EM)); sb.setThumbTintList(ColorStateList.valueOf(TX));
+        b.addView(sb, lp(-1, -2, 0, 8, 0, 6));
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s, int p, boolean u) { if (u) dv.wickelBreite(0.3f + 2.2f * p / 100f); }
+            public void onStartTrackingTouch(SeekBar s) { }
+            public void onStopTrackingTouch(SeekBar s) { }
+        });
+        b.addView(tv(this, "Schmal = Motiv nur vorne, breit = geht weit um den Arm herum. Dazu unten „360° Ansicht“ benutzen.", 12, GR, false), lp(-2, -2, 0, 4, 0, 6));
+        an.setOnClickListener(v -> {
+            boolean ein = dv.wickelUmschalten();
+            an.setText(ein ? "Um den Körper gelegt: AN" : "Um den Körper gelegt: AUS");
+        });
+        dialog().setTitle("Um den Körper legen").setView(b).setPositiveButton("Fertig", null).show();
+    }
 
     /** Hintergrundbild drehen: 90-Grad-Knoepfe und feiner Regler. */
     void hintergrundDrehenDialog(final DesignView dv) {

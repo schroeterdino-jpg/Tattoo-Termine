@@ -25,6 +25,8 @@ public class DesignView extends View {
         boolean sw = false;
         final float[] gitter = new float[G * G * 2];
         boolean verzerrt = false;
+        boolean wickel = false;
+        float th0 = 0f, wLast = -1e9f, wb = 1f;
 
         void gitterNeu() {
             float w = orig.getWidth(), h = orig.getHeight();
@@ -146,6 +148,7 @@ public class DesignView extends View {
     void armDrehen(float winkel) {
         if (armOrig == null) return;
         armWinkel = ((winkel % 360f) + 360f) % 360f;
+        wC = null; for (Teil tt : teile) tt.wickel = false;
         if (armWinkel == 0f) arm = armOrig;
         else {
             double a = Math.toRadians(armWinkel);
@@ -555,6 +558,112 @@ public class DesignView extends View {
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
     }
 
+
+    // ------------------------------------------------------------------ Um den Arm wickeln
+    float[][] wC, wR; float[] wRef; int wF = 0;
+
+    boolean wickelBereit() { return wC != null && arm != null; }
+
+    private static void fuellen(float[] a) {
+        int n = a.length, erst = -1;
+        for (int i = 0; i < n; i++) if (a[i] > 0) { erst = i; break; }
+        if (erst < 0) return;
+        for (int i = 0; i < erst; i++) a[i] = a[erst];
+        for (int i = erst + 1; i < n; i++) if (a[i] <= 0) a[i] = a[i - 1];
+    }
+
+    /** L/R: je Ansicht und Bildzeile der linke/rechte Rand des Koerpers in Bildpunkten (-1 = leer). */
+    void wickelDaten(int[][] L, int[][] R, int frame) {
+        int k = L.length, rows = L[0].length;
+        wC = new float[k][rows]; wR = new float[k][rows]; wRef = new float[rows];
+        int[] cnt = new int[rows];
+        for (int f = 0; f < k; f++) for (int y = 0; y < rows; y++) {
+            if (L[f][y] >= 0) {
+                wC[f][y] = (L[f][y] + R[f][y]) / 2f; wR[f][y] = Math.max(1f, (R[f][y] - L[f][y]) / 2f);
+                wRef[y] += wR[f][y]; cnt[y]++;
+            }
+        }
+        for (int y = 0; y < rows; y++) if (cnt[y] > 0) wRef[y] /= cnt[y];
+        for (int f = 0; f < k; f++) { fuellen(wC[f]); fuellen(wR[f]); }
+        fuellen(wRef);
+        wF = frame;
+    }
+
+    private float[] wCR(float ys) {
+        float sf = bildR.width() / arm.getWidth();
+        int yb = Math.max(0, Math.min(wC[0].length - 1, Math.round((ys - bildR.top) / bildR.height() * arm.getHeight())));
+        return new float[]{bildR.left + wC[wF][yb] * sf, wR[wF][yb] * sf, Math.max(1f, wRef[yb] * sf)};
+    }
+
+    private static float norm(float a) { return (float) Math.atan2(Math.sin(a), Math.cos(a)); }
+
+    boolean wickelUmschalten() {
+        Teil t = aktiv();
+        if (t == null || !wickelBereit()) return false;
+        t.wickel = !t.wickel;
+        if (t.wickel) {
+            float[] cr = wCR(t.cy);
+            float sn = Math.max(-1f, Math.min(1f, (t.cx - cr[0]) / cr[1]));
+            t.th0 = norm((float) Math.asin(sn) - (float) Math.toRadians(30 * wF));
+            t.wLast = t.cx;
+        }
+        invalidate();
+        return t.wickel;
+    }
+
+    boolean wickelAn() { Teil t = aktiv(); return t != null && t.wickel; }
+
+    void wickelBreite(float b) { Teil t = aktiv(); if (t != null) { t.wb = b; invalidate(); } }
+
+    float wickelBreite() { Teil t = aktiv(); return t == null ? 1f : t.wb; }
+
+    void wickelFrame(int f) { wF = f; invalidate(); }
+
+    private void wickelZeichnen(Canvas c, Teil t) {
+        final int n = 48;
+        float[] v = new float[(n + 1) * (n + 1) * 2];
+        float[] gitter = t.gitter;
+        int k = 0;
+        for (int j = 0; j <= n; j++) {
+            float gv = j * (G - 1f) / n; int y0 = Math.min((int) gv, G - 2); float fy = gv - y0;
+            for (int i = 0; i <= n; i++) {
+                float gu = i * (G - 1f) / n; int x0 = Math.min((int) gu, G - 2); float fx = gu - x0;
+                int a = (y0 * G + x0) * 2, b = (y0 * G + x0 + 1) * 2, cc = ((y0 + 1) * G + x0) * 2, d = ((y0 + 1) * G + x0 + 1) * 2;
+                v[k++] = (1 - fy) * ((1 - fx) * gitter[a] + fx * gitter[b]) + fy * ((1 - fx) * gitter[cc] + fx * gitter[d]);
+                v[k++] = (1 - fy) * ((1 - fx) * gitter[a + 1] + fx * gitter[b + 1]) + fy * ((1 - fx) * gitter[cc + 1] + fx * gitter[d + 1]);
+            }
+        }
+        t.matrix().mapPoints(v);
+        float phi = (float) Math.toRadians(30 * wF);
+        int[] col = new int[(n + 1) * (n + 1)];
+        for (int q = 0; q < col.length; q++) {
+            float xs = v[2 * q], ys = v[2 * q + 1];
+            float[] cr = wCR(ys);
+            float al = t.th0 + (xs - t.cx) * t.wb / cr[2];
+            float be = norm(al + phi);
+            float cb = (float) Math.cos(be);
+            float bec = cb > 0 ? be : (be >= 0 ? (float) Math.PI / 2f : -(float) Math.PI / 2f);
+            v[2 * q] = cr[0] + cr[1] * (float) Math.sin(bec);
+            float shade = 0.55f + 0.45f * Math.max(0f, (float) Math.cos(bec));
+            float alpha = Math.max(0f, Math.min(1f, cb * 6f));
+            int g = Math.round(shade * 255f), a = Math.round(alpha * 255f);
+            col[q] = (a << 24) | (g << 16) | (g << 8) | g;
+        }
+        c.drawBitmapMesh(t.anzeige, n, n, v, 0, col, 0, bp);
+    }
+
+    /** Merkt, wohin das Motiv rund um den Koerper gehoert, und holt die sichtbare Mitte nach. */
+    private void wickelSync(Teil t) {
+        float[] cr = wCR(t.cy);
+        float phi = (float) Math.toRadians(30 * wF);
+        if (Math.abs(t.cx - t.wLast) > 0.01f) {
+            float sn = Math.max(-1f, Math.min(1f, (t.cx - cr[0]) / cr[1]));
+            t.th0 = norm((float) Math.asin(sn) - phi);
+        }
+        t.cx = cr[0] + cr[1] * (float) Math.sin(norm(t.th0 + phi));
+        t.wLast = t.cx;
+    }
+
     private void netzZeichnen(Canvas c, Teil t) {
         final int n = 32;
         float[] v = new float[(n + 1) * (n + 1) * 2];
@@ -632,9 +741,11 @@ public class DesignView extends View {
             if (hell && ((pass == 0) == (i == sel))) continue;
             bp.setAlpha(hell ? (i == sel ? 255 : 70) : deckkraft);
             Teil t = teile.get(i);
+            boolean wk = t.wickel && wickelBereit();
+            if (wk) { wickelSync(t); wickelZeichnen(c, t); }
             c.save();
             c.translate(t.cx, t.cy); c.rotate(t.rot); c.scale(t.sc, t.sc);
-            netzZeichnen(c, t);
+            if (!wk) netzZeichnen(c, t);
             if (griffe && i == sel && !verformen && !skizzieren && !schneiden) {
                 RectF r = new RectF(-t.orig.getWidth() / 2f, -t.orig.getHeight() / 2f, t.orig.getWidth() / 2f, t.orig.getHeight() / 2f);
                 rand.setStrokeWidth(Ui.dp(2) / t.sc);
