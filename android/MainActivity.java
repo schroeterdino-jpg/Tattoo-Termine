@@ -1167,16 +1167,26 @@ public class MainActivity extends Activity {
         bd.setOnClickListener(v -> {
             kv.modus(false);
             schalter(bd, true); schalter(bt, false); schalter(br, false); pz.setVisibility(View.GONE);
+            bt.setText("TATTOO SETZEN");
             hinweis.setText(H_DREH);
         });
         bt.setOnClickListener(v -> {
+            if (kv.tattooModus) {
+                kv.modus(false);
+                schalter(bt, false); schalter(bd, true); schalter(br, false); pz.setVisibility(View.GONE);
+                bt.setText("TATTOO SETZEN");
+                hinweis.setText("TATTOO FEST · FINGER ZUM DREHEN · ZWEI FINGER ZOOMEN");
+                return;
+            }
             kv.modus(true);
             schalter(bt, true); schalter(bd, false); schalter(br, false); pz.setVisibility(View.GONE);
+            bt.setText("FEST SETZEN");
             hinweis.setText(H_TATTOO);
         });
         br.setOnClickListener(v -> {
             if (!kv.hatTattoo()) { toast("Erst das Tattoo auf den Körper setzen"); return; }
             kv.radieren(true);
+            bt.setText("TATTOO SETZEN");
             schalter(br, true); schalter(bd, false); schalter(bt, false); pz.setVisibility(View.VISIBLE);
             hinweis.setText(H_RAD);
         });
