@@ -1329,16 +1329,124 @@ public class MainActivity extends Activity {
     }
 
     void designAnsehen(final JSONObject o, final File f) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
         ImageView iv = new ImageView(this);
         iv.setAdjustViewBounds(true);
         iv.setPadding(dp(12), dp(12), dp(12), 0);
         bild(iv, f, dp(700));
-        dialog().setTitle(fmt("d. MMM yyyy, HH:mm", o.optLong("zeit"))).setView(iv)
-                .setPositiveButton("Per WhatsApp teilen", (d, w) -> teilen(f))
-                .setNeutralButton("Löschen", (d, w) -> {
-                    f.delete(); Store.entferne("designs", o.optLong("id")); Store.save(); designsSeite();
+        box.addView(iv, new LinearLayout.LayoutParams(-1, -2));
+        TextView weg = tv(this, "Dieses Design löschen", 13, EM2, false);
+        weg.setGravity(Gravity.CENTER);
+        weg.setPadding(0, dp(12), 0, dp(4));
+        box.addView(weg, new LinearLayout.LayoutParams(-1, -2));
+        final AlertDialog dlg = dialog().setTitle(fmt("d. MMM yyyy, HH:mm", o.optLong("zeit"))).setView(box)
+                .setPositiveButton("Teilen", (d, w) -> teilen(f))
+                .setNeutralButton("Umriss", (d, w) -> {
+                    Bitmap b = laden(f, 1600);
+                    if (b == null) { toast("Bild ging nicht auf"); return; }
+                    stencilZeigen(b);
                 })
                 .setNegativeButton("Schließen", null).show();
+        weg.setOnClickListener(v -> {
+            dlg.dismiss();
+            f.delete(); Store.entferne("designs", o.optLong("id")); Store.save(); designsSeite();
+        });
+    }
+
+    /** Umriss-Zeichnung zum Ausdrucken: Vollbild-Fenster über dem aktuellen Bildschirm. */
+    void stencilZeigen(final Bitmap quelle) {
+        final Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        LinearLayout w = new LinearLayout(this);
+        w.setOrientation(LinearLayout.VERTICAL);
+        w.setBackgroundColor(BG);
+        w.setPadding(dp(16), dp(34), dp(16), dp(12));
+        LinearLayout kopf = new LinearLayout(this);
+        kopf.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout kt = new LinearLayout(this); kt.setOrientation(LinearLayout.VERTICAL);
+        kt.addView(tv(this, "NUR LINIEN · ZUM DRUCKEN", 11, EM, true));
+        kt.addView(tv(this, "Umriss", 28, TX, true));
+        kopf.addView(kt, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView zu = knopf(this, "Schließen", PN, LN, TX, 13);
+        zu.setOnClickListener(v -> dlg.dismiss());
+        kopf.addView(zu, new LinearLayout.LayoutParams(dp(112), -2));
+        w.addView(kopf, new LinearLayout.LayoutParams(-1, -2));
+
+        final ImageView vor = new ImageView(this);
+        vor.setBackgroundColor(Color.WHITE);
+        vor.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        vor.setPadding(dp(6), dp(6), dp(6), dp(6));
+        w.addView(vor, lp(-1, 0, 0, 10, 0, 0));
+        ((LinearLayout.LayoutParams) vor.getLayoutParams()).weight = 1f;
+
+        final int[] wert = {45, 2};
+        final Bitmap[] ergebnis = {null};
+        final int[] lauf = {0};
+        final TextView hinweis = tv(this, "", 12, GR, false);
+        final Runnable rechnen = () -> {
+            final int nr = ++lauf[0];
+            hinweis.setText("Rechne …");
+            bg.execute(() -> {
+                final Bitmap r = Stencil.umriss(quelle, wert[0], wert[1]);
+                runOnUiThread(() -> {
+                    if (nr != lauf[0]) return;
+                    ergebnis[0] = r; vor.setImageBitmap(r); hinweis.setText("");
+                });
+            });
+        };
+
+        final String[] namen = {"Genauigkeit (mehr Linien)", "Linienstärke"};
+        final int[] maxw = {100, 5};
+        for (int k = 0; k < 2; k++) {
+            final int kk = k;
+            w.addView(tv(this, namen[k], 13, TX, false), lp(-1, -2, 0, 10, 0, 0));
+            SeekBar sb = new SeekBar(this);
+            sb.setMax(maxw[k]);
+            sb.setProgress(k == 0 ? wert[0] : wert[1] - 1);
+            sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                public void onProgressChanged(SeekBar s2, int p, boolean u) { }
+                public void onStartTrackingTouch(SeekBar s2) { }
+                public void onStopTrackingTouch(SeekBar s2) { wert[kk] = kk == 0 ? s2.getProgress() : s2.getProgress() + 1; rechnen.run(); }
+            });
+            w.addView(sb, new LinearLayout.LayoutParams(-1, -2));
+        }
+
+        LinearLayout gr = new LinearLayout(this);
+        gr.setGravity(Gravity.CENTER_VERTICAL);
+        gr.addView(tv(this, "Höhe auf dem Papier (cm)", 13, TX, false), new LinearLayout.LayoutParams(0, -2, 1f));
+        final EditText cm = eingabe("20", "15", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        gr.addView(cm, new LinearLayout.LayoutParams(dp(90), -2));
+        w.addView(gr, lp(-1, -2, 0, 8, 0, 0));
+        w.addView(tv(this, "Größer als A4? Dann wird es automatisch kleiner gedruckt.", 11, GR, false));
+        w.addView(hinweis);
+
+        LinearLayout az = new LinearLayout(this);
+        TextView dr = knopf(this, "Drucken", EM, 0, TX, 16);
+        TextView te = knopf(this, "Als Bild teilen", PN, LN, TX, 14);
+        dr.setOnClickListener(v -> {
+            if (ergebnis[0] == null) { toast("Einen Moment noch"); return; }
+            float h = 15;
+            try { h = Float.parseFloat(cm.getText().toString().trim().replace(',', '.')); } catch (Throwable t) { }
+            if (h < 1) h = 1;
+            try { Stencil.drucken(this, ergebnis[0], h); } catch (Throwable t) { toast("Drucken ging nicht"); }
+        });
+        te.setOnClickListener(v -> {
+            final Bitmap b = ergebnis[0];
+            if (b == null) { toast("Einen Moment noch"); return; }
+            bg.execute(() -> {
+                try {
+                    File f = new File(getCacheDir(), "umriss.png");
+                    try (FileOutputStream o = new FileOutputStream(f)) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+                    runOnUiThread(() -> teilen(f));
+                } catch (Throwable t) { runOnUiThread(() -> toast("Teilen ging nicht")); }
+            });
+        });
+        az.addView(dr, weight(1f, -2, 3)); az.addView(te, weight(1f, -2, 3));
+        w.addView(az, lp(-1, -2, 0, 10, 0, 0));
+
+        dlg.setContentView(w);
+        dlg.show();
+        rechnen.run();
     }
 
     void werkstattOeffnen() {
@@ -1619,6 +1727,13 @@ public class MainActivity extends Activity {
                 });
             });
             reg.addView(fertig, lp(-1, -2, 0, 12, 0, 0));
+            TextView um = knopf(this, "Umriss zum Drucken", PN, LN, EM2, 14);
+            um.setOnClickListener(v -> {
+                Bitmap b = dv.motivRendern();
+                if (b == null) { toast("Noch kein Motiv da"); return; }
+                stencilZeigen(b);
+            });
+            reg.addView(um, lp(-1, -2, 0, 8, 0, 0));
         } else
         reg.addView(az, lp(-1, -2, 0, 12, 0, 0));
         w.addView(reg, new LinearLayout.LayoutParams(-1, -2));
