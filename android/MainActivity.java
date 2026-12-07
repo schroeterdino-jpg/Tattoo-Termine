@@ -966,6 +966,9 @@ public class MainActivity extends Activity {
         TextView sk = knopf(this, "Nur skizzieren", 0, LN, TX, 15);
         sk.setOnClickListener(v -> designEditor(true));
         c.addView(sk, lp(-1, -2, 0, 12, 0, 0));
+        TextView ws = knopf(this, "Tattoo-Werkstatt (Motive zusammenbauen)", 0, LN, EM2, 14);
+        ws.setOnClickListener(v -> werkstattOeffnen());
+        c.addView(ws, lp(-1, -2, 0, 12, 0, 0));
         zeige(alsSeite(c), true);
     }
 
@@ -1021,14 +1024,20 @@ public class MainActivity extends Activity {
         bg.execute(() -> {
             final Bitmap arm = leer ? null : (designDatei("arm.jpg").exists() ? laden(designDatei("arm.jpg"), 2000) : null);
             final Bitmap mo = leer ? null : laden(designDatei("motiv.png"), 1400);
-            runOnUiThread(() -> editorBauen(arm, mo, leer));
+            runOnUiThread(() -> editorBauen(arm, mo, leer, false));
         });
     }
 
-    void editorBauen(Bitmap arm, Bitmap motiv, boolean leer) {
+    void werkstattOeffnen() {
+        zurueck = () -> { tab = 2; navMarkieren(); tabDesign(); };
+        editorBauen(null, null, false, true);
+    }
+
+    void editorBauen(Bitmap arm, Bitmap motiv, boolean leer, final boolean werkstatt) {
         final DesignView dv = new DesignView(this);
         aktDv = dv;
         dv.setzen(arm, motiv);
+        if (werkstatt) dv.deckkraft = 255;
         LinearLayout w = new LinearLayout(this);
         w.setOrientation(LinearLayout.VERTICAL);
         w.setBackgroundColor(BG);
@@ -1036,9 +1045,9 @@ public class MainActivity extends Activity {
         kopf.setGravity(Gravity.CENTER_VERTICAL);
         kopf.setPadding(dp(20), dp(16), dp(20), dp(8));
         LinearLayout kt = new LinearLayout(this); kt.setOrientation(LinearLayout.VERTICAL);
-        final TextView hinweis = tv(this, (leer ? "SKIZZE" : "ZIEHEN · DREHEN · ZOOMEN"), 11, EM, true);
+        final TextView hinweis = tv(this, (leer ? "SKIZZE" : werkstatt ? "MIT + MOTIV BILDER EINFÜGEN" : "ZIEHEN · DREHEN · ZOOMEN"), 11, EM, true);
         kt.addView(hinweis);
-        kt.addView(tv(this, "Design", 28, TX, true));
+        kt.addView(tv(this, werkstatt ? "Werkstatt" : "Design", 28, TX, true));
         kopf.addView(kt, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView zu = knopf(this, "Schließen", PN, LN, TX, 13);
         zu.setOnClickListener(v -> { if (zurueck != null) { Runnable r = zurueck; zurueck = null; r.run(); } });
@@ -1131,7 +1140,7 @@ public class MainActivity extends Activity {
             stifte.setVisibility(dv.skizzieren ? View.VISIBLE : View.GONE);
             dv.invalidate();
         });
-        boolean ohneMotiv = leer || motiv == null;
+        boolean ohneMotiv = leer || (motiv == null && !werkstatt);
         LinearLayout sz = new LinearLayout(this);
         if (!ohneMotiv) { sz.addView(weiss, weight(1f, -2, 3)); sz.addView(verf, weight(1f, -2, 3)); sz.addView(plus, weight(1f, -2, 3)); }
         LinearLayout sz2 = new LinearLayout(this);
@@ -1170,6 +1179,20 @@ public class MainActivity extends Activity {
             });
         });
         az.addView(sp1, weight(1f, -2, 3)); az.addView(wa, weight(1.2f, -2, 3));
+        if (werkstatt) {
+            TextView fertig = knopf(this, "Als Motiv übernehmen", EM, 0, TX, 16);
+            fertig.setOnClickListener(v -> {
+                final Bitmap b = dv.motivRendern();
+                if (b == null) { toast("Noch kein Motiv da"); return; }
+                bg.execute(() -> {
+                    try {
+                        try (FileOutputStream o = new FileOutputStream(designDatei("motiv.png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+                        runOnUiThread(() -> { toast("Als Motiv übernommen"); tab = 2; navMarkieren(); tabDesign(); });
+                    } catch (Throwable t) { runOnUiThread(() -> toast("Übernehmen ging nicht")); }
+                });
+            });
+            reg.addView(fertig, lp(-1, -2, 0, 12, 0, 0));
+        } else
         reg.addView(az, lp(-1, -2, 0, 12, 0, 0));
         w.addView(reg, new LinearLayout.LayoutParams(-1, -2));
         zeige(w, false);
