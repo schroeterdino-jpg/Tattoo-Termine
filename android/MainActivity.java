@@ -19,6 +19,7 @@ import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Typeface;
 import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
@@ -1147,6 +1148,63 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** Schriftzug: Text eintippen, Schrift wählen, als Teil ins Design legen. */
+    void schriftzugDialog(final DesignView dv) {
+        final String[] namen = {"Block", "Schreibschrift", "Serife fett", "Kursiv", "Schmal", "Handschrift", "Schreibmaschine"};
+        final Typeface[] tf = {
+                Typeface.create("sans-serif-black", Typeface.NORMAL), Typeface.create("cursive", Typeface.NORMAL),
+                Typeface.create("serif", Typeface.BOLD), Typeface.create("serif", Typeface.ITALIC),
+                Typeface.create("sans-serif-condensed", Typeface.BOLD), Typeface.create("casual", Typeface.NORMAL),
+                Typeface.MONOSPACE};
+        final int[] wahl = {0};
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        final EditText text = eingabe("Text, z. B. Familie", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        text.setTypeface(tf[0]);
+        text.setTextSize(22);
+        box.addView(text, new LinearLayout.LayoutParams(-1, -2));
+        final TextView[] chips = new TextView[namen.length];
+        LinearLayout reihe = null;
+        for (int i = 0; i < namen.length; i++) {
+            final int k = i;
+            TextView c = knopf(this, namen[i], k == 0 ? EM : PN, k == 0 ? 0 : LN, k == 0 ? TX : TX, 13);
+            c.setTypeface(tf[i]);
+            chips[i] = c;
+            c.setOnClickListener(v -> {
+                wahl[0] = k;
+                text.setTypeface(tf[k]);
+                for (int j = 0; j < chips.length; j++) schalter(chips[j], j == k);
+            });
+            if (i % 2 == 0) { reihe = new LinearLayout(this); box.addView(reihe, lp(-1, -2, 0, 8, 0, 0)); }
+            reihe.addView(c, weight(1f, -2, 3));
+        }
+        schalter(chips[0], true);
+        dialog().setTitle("Schriftzug").setView(box)
+                .setPositiveButton("Einfügen", (d, w) -> {
+                    String t = text.getText().toString().trim();
+                    if (t.isEmpty()) { toast("Erst einen Text eintippen"); return; }
+                    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    p.setTypeface(tf[wahl[0]]);
+                    p.setTextSize(300f);
+                    p.setColor(Color.BLACK);
+                    String[] zl = t.split("\n");
+                    float br = 1; 
+                    for (String z : zl) br = Math.max(br, p.measureText(z));
+                    float lh = p.getFontSpacing();
+                    int pad = 30;
+                    Bitmap b = Bitmap.createBitmap(Math.round(br) + 2 * pad, Math.round(lh * zl.length) + 2 * pad, Bitmap.Config.ARGB_8888);
+                    Canvas cv = new Canvas(b);
+                    for (int i = 0; i < zl.length; i++) {
+                        float x = pad + (br - p.measureText(zl[i])) / 2f;
+                        cv.drawText(zl[i], x, pad - p.ascent() + i * lh, p);
+                    }
+                    dv.teilHinzu(b);
+                    toast("Schriftzug eingefügt");
+                })
+                .setNegativeButton("Abbrechen", null).show();
+    }
+
     /** Umriss-Zeichnung zum Ausdrucken: Vollbild-Fenster über dem aktuellen Bildschirm. */
     void stencilZeigen(final Bitmap quelle) {
         final Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
@@ -1492,11 +1550,19 @@ public class MainActivity extends Activity {
         if (!ohneMotiv) { sz3.addView(rad, weight(1f, -2, 3)); sz3.addView(swb, weight(1f, -2, 3)); sz3.addView(zoom, weight(0.7f, -2, 3)); }
         LinearLayout sz4 = new LinearLayout(this);
         if (!ohneMotiv) { sz4.addView(dehn, weight(1f, -2, 3)); sz4.addView(verf, weight(1f, -2, 3)); }
+        final TextView schrift = knopf(this, "Schriftzug", PN, LN, TX, 13);
+        final TextView spieg = knopf(this, "Spiegeln", PN, LN, TX, 13);
+        final TextView symm = knopf(this, "Symmetrie", PN, LN, TX, 13);
+        schrift.setOnClickListener(v -> schriftzugDialog(dv));
+        spieg.setOnClickListener(v -> { if (!dv.spiegeln()) toast("Erst ein Motiv wählen"); });
+        symm.setOnClickListener(v -> { if (!dv.symmetrie()) toast("Erst ein Motiv wählen"); else toast("Spiegelkopie daneben gelegt"); });
+        LinearLayout sz6 = new LinearLayout(this);
+        if (!ohneMotiv) { sz6.addView(schrift, weight(1f, -2, 3)); sz6.addView(spieg, weight(1f, -2, 3)); sz6.addView(symm, weight(1f, -2, 3)); }
         LinearLayout sz5 = new LinearLayout(this);
         if (!ohneMotiv) { sz5.addView(fsm, weight(1.2f, -2, 3)); sz5.addView(zh, weight(1f, -2, 3)); }
         if (!ohneMotiv) reg.addView(sz, lp(-1, -2, 0, 10, 0, 0));
         reg.addView(sz2, lp(-1, -2, 0, ohneMotiv ? 10 : 8, 0, 0));
-        if (!ohneMotiv) { reg.addView(sz3, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz4, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz5, lp(-1, -2, 0, 8, 0, 0)); reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0)); reg.addView(mkz, lp(-1, -2, 0, 6, 0, 0)); }
+        if (!ohneMotiv) { reg.addView(sz3, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz4, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz5, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz6, lp(-1, -2, 0, 8, 0, 0)); reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0)); reg.addView(mkz, lp(-1, -2, 0, 6, 0, 0)); }
 
         // Stift: Farben, Zurueck, Loeschen
         int[] farben = {0xFF111111, 0xFFFFFFFF, EM};

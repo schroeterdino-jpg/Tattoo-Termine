@@ -701,6 +701,58 @@ public class DesignView extends View {
         return Bitmap.createBitmap(voll, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
     }
 
+    private static Bitmap gespiegelt(Bitmap b) {
+        Matrix m = new Matrix();
+        m.setScale(-1f, 1f);
+        return Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
+    }
+
+    private static float[] gitterGespiegelt(float[] g) {
+        float[] n = new float[g.length];
+        for (int iy = 0; iy < G; iy++) for (int ix = 0; ix < G; ix++) {
+            int a = (iy * G + ix) * 2, b = (iy * G + (G - 1 - ix)) * 2;
+            n[a] = -g[b]; n[a + 1] = g[b + 1];
+        }
+        return n;
+    }
+
+    /** Gewaehltes Teil links/rechts umdrehen. */
+    boolean spiegeln() {
+        Teil t = aktiv();
+        if (t == null) return false;
+        merke();
+        t.orig = gespiegelt(t.orig);
+        t.anzeige = anzeigeVon(t);
+        float[] n = gitterGespiegelt(t.gitter);
+        System.arraycopy(n, 0, t.gitter, 0, n.length);
+        invalidate();
+        return true;
+    }
+
+    /** Gespiegelte Kopie des gewaehlten Teils direkt daneben (Symmetrie, z. B. fuer Fluegel oder Ornamente). */
+    boolean symmetrie() {
+        Teil t = aktiv();
+        if (t == null) return false;
+        merke();
+        Teil k = new Teil();
+        k.orig = gespiegelt(t.orig);
+        k.sw = t.sw;
+        k.anzeige = anzeigeVon(k);
+        float[] n = gitterGespiegelt(t.gitter);
+        System.arraycopy(n, 0, k.gitter, 0, n.length);
+        k.verzerrt = t.verzerrt;
+        k.sc = t.sc;
+        k.rot = -t.rot;
+        double r = Math.toRadians(t.rot);
+        float halb = (float) (t.orig.getWidth() * t.sc / 2f * Math.abs(Math.cos(r)) + t.orig.getHeight() * t.sc / 2f * Math.abs(Math.sin(r)));
+        float achse = t.cx + halb;
+        k.cx = 2 * achse - t.cx; k.cy = t.cy;
+        teile.add(k);
+        sel = teile.size() - 1;
+        invalidate();
+        return true;
+    }
+
     /** Weiteres Motiv als eigenes Teil in die Mitte des Fotos legen. */
     void teilHinzu(Bitmap b) {
         merke();
