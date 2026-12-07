@@ -53,6 +53,7 @@ public class DesignView extends View {
     boolean markieren = false;
     int markFarbe = 1;
     float pinsel = 16;
+    float stiftBreite = 2f;
     boolean weissWeg = true, skizzieren = false, verformen = false, schneiden = false, dehnenModus = false;
     Rueck rueck;
     private boolean exportKlar = false;
@@ -484,7 +485,7 @@ public class DesignView extends View {
             if (!t.anzeige.isMutable()) t.anzeige = t.anzeige.copy(Bitmap.Config.ARGB_8888, true);
             rlx = -1;
         }
-        float r = Math.max(2f, Ui.dp(pinsel) / t.sc);
+        float r = Math.max(0.8f, Ui.dp(pinsel) / t.sc);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
         Canvas c1 = new Canvas(t.orig);
@@ -1130,7 +1131,7 @@ public class DesignView extends View {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     merke();
-                    aktuell = new Strich(); aktuell.farbe = stiftFarbe; aktuell.breite = Ui.dp(4);
+                    aktuell = new Strich(); aktuell.farbe = stiftFarbe; aktuell.breite = Ui.dp(stiftBreite);
                     aktuell.p.moveTo(x, y); aktuell.p.lineTo(x + 0.1f, y + 0.1f);
                     striche.add(aktuell); lx = x; ly = y; break;
                 case MotionEvent.ACTION_MOVE:

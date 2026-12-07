@@ -1742,11 +1742,11 @@ public class MainActivity extends Activity {
         rpz.setGravity(Gravity.CENTER_VERTICAL);
         rpz.setVisibility(View.GONE);
         final SeekBar rpin = new SeekBar(this);
-        rpin.setMax(100); rpin.setProgress(30);
+        rpin.setMax(100); rpin.setProgress(25);
         rpin.setProgressTintList(ColorStateList.valueOf(EM)); rpin.setThumbTintList(ColorStateList.valueOf(TX));
-        dv.pinsel = 6 + 30 / 100f * 40;
+        dv.pinsel = 1.5f + 25 / 100f * 25 / 100f * 45f;
         rpin.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar s2, int p, boolean u) { dv.pinsel = 6 + p / 100f * 40; }
+            public void onProgressChanged(SeekBar s2, int p, boolean u) { dv.pinsel = 1.5f + (p / 100f) * (p / 100f) * 45f; }
             public void onStartTrackingTouch(SeekBar s2) { }
             public void onStopTrackingTouch(SeekBar s2) { }
         });
@@ -2013,17 +2013,34 @@ public class MainActivity extends Activity {
         }
 
         // Stift: Farben, Zurueck, Loeschen
+        stifte.setOrientation(LinearLayout.VERTICAL);
+        final LinearLayout zeile1 = new LinearLayout(this);
         int[] farben = {0xFF111111, 0xFFFFFFFF, EM};
         for (final int f : farben) {
             View p = new View(this);
             p.setBackground(new Ui.Cut(f, TX, 2, 6));
             p.setOnClickListener(v -> dv.stiftFarbe = f);
-            stifte.addView(p, lp(dp(46), dp(40), 3, 0, 10, 0));
+            zeile1.addView(p, lp(dp(46), dp(40), 3, 0, 10, 0));
         }
         TextView zr = knopf(this, "Zurück", PN, LN, TX, 13); zr.setOnClickListener(v -> dv.strichZurueck());
         TextView lo = knopf(this, "Alles weg", PN, LN, EM2, 13); lo.setOnClickListener(v -> dv.skizzeLoeschen());
-        stifte.addView(zr, weight(1f, -2, 3)); stifte.addView(lo, weight(1f, -2, 3));
-        stifte.setGravity(Gravity.CENTER_VERTICAL);
+        zeile1.addView(zr, weight(1f, -2, 3)); zeile1.addView(lo, weight(1f, -2, 3));
+        zeile1.setGravity(Gravity.CENTER_VERTICAL);
+        stifte.addView(zeile1, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout zeile2 = new LinearLayout(this);
+        zeile2.setGravity(Gravity.CENTER_VERTICAL);
+        zeile2.addView(tv(this, "STRICHDICKE", 11, GR, true));
+        final SeekBar dick = new SeekBar(this);
+        dick.setMax(100); dick.setProgress(15);
+        dick.setProgressTintList(ColorStateList.valueOf(EM)); dick.setThumbTintList(ColorStateList.valueOf(TX));
+        dv.stiftBreite = 0.5f + 0.15f * 0.15f * 20f;
+        dick.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s2, int p, boolean u) { dv.stiftBreite = 0.5f + (p / 100f) * (p / 100f) * 20f; }
+            public void onStartTrackingTouch(SeekBar s2) { }
+            public void onStopTrackingTouch(SeekBar s2) { }
+        });
+        zeile2.addView(dick, new LinearLayout.LayoutParams(0, -2, 1f));
+        stifte.addView(zeile2, lp(-1, -2, 0, 8, 0, 0));
         reg.addView(stifte, lp(-1, -2, 0, 10, 0, 0));
 
         // Speichern / Teilen
