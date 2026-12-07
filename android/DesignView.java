@@ -130,6 +130,18 @@ public class DesignView extends View {
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
     }
 
+    /** Tauscht das Hintergrundbild (gleiche Groesse), z. B. bei der 360-Grad-Ansicht; das Motiv bleibt. */
+    void armErsetzen(Bitmap b) {
+        arm = b; armOrig = b; armWinkel = 0f;
+        int w = getWidth(), h = getHeight();
+        if (w > 0 && h > 0) {
+            float sc = Math.min((float) w / arm.getWidth(), (float) h / arm.getHeight());
+            float aw = arm.getWidth() * sc, ah = arm.getHeight() * sc;
+            bildR.set((w - aw) / 2f, (h - ah) / 2f, (w + aw) / 2f, (h + ah) / 2f);
+        }
+        invalidate();
+    }
+
     /** Dreht das Hintergrundbild (Arm, Bein …) auf den gegebenen Winkel; das Motiv bleibt stehen. */
     void armDrehen(float winkel) {
         if (armOrig == null) return;

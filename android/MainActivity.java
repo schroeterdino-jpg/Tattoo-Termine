@@ -830,12 +830,14 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> { toast(fertig + " Foto(s) gespeichert"); if (Store.finde("termine", tid) != null) terminSeite(tid, 0, 0); });
             });
         } else if (req == R_ARM_GAL && data != null && data.getData() != null) {
+            designDatei("koerper.txt").delete();
             final Uri u = data.getData();
             bg.execute(() -> {
                 final boolean ok = importiere(u, designDatei("arm.jpg"), false, 2000);
                 runOnUiThread(() -> { if (!ok) toast("Bild konnte nicht gelesen werden"); tab = 2; navMarkieren(); tabDesign(); });
             });
         } else if (req == R_ARM_CAM) {
+            designDatei("koerper.txt").delete();
             tab = 2; navMarkieren(); tabDesign();
         } else if (req == R_MOTIV_PLUS && data != null && data.getData() != null) {
             final Uri u = data.getData();
@@ -1158,22 +1160,41 @@ public class MainActivity extends Activity {
 
 
     // ------------------------------------------------------------------ Körperteil-Vorlagen
+    // id, Beschriftung, Satz (null = nur ein Bild), Startbild (30-Grad-Schritte)
     static final String[][] KTEILE = {
-        {"ganz_vorne", "Ganzer Körper vorne"}, {"ganz_hinten", "Ganzer Körper hinten"},
-        {"brust", "Brust / Bauch"}, {"ruecken", "Rücken"},
-        {"arm_vorne", "Arm vorne (Innenseite)"}, {"arm_hinten", "Arm hinten (Außenseite)"},
-        {"bein_vorne", "Bein vorne"}, {"bein_hinten", "Bein hinten"},
-        {"kopf_vorne", "Kopf vorne"}, {"kopf_hinten", "Kopf hinten"}};
+        {"ganz_vorne", "Ganzer Körper vorne", "ganz", "0"}, {"ganz_hinten", "Ganzer Körper hinten", "ganz", "6"},
+        {"brust", "Brust / Bauch", null, "0"}, {"ruecken", "Rücken", null, "0"},
+        {"arm_vorne", "Arm vorne (Innenseite)", "arm", "3"}, {"arm_hinten", "Arm hinten (Außenseite)", "arm", "9"},
+        {"bein_vorne", "Bein vorne", "bein", "0"}, {"bein_hinten", "Bein hinten", "bein", "6"},
+        {"kopf_vorne", "Kopf vorne", "kopf", "0"}, {"kopf_hinten", "Kopf hinten", "kopf", "6"}};
     static final String[] TON_NAME = {"Hell", "Mittel", "Dunkel"};
     static final int[] TON_MUL = {0xFFFFFF, 0xD9B88C, 0x8C664D};
     int hautTon = 0;
 
-    Bitmap koerperAsset(String n, int sample) {
-        try (java.io.InputStream in = getAssets().open("koerper_" + n + ".png")) {
+    static String koerperDatei(String id, String satz, int frame) {
+        return satz == null ? "koerper_" + id + ".png" : "koerper_dreh_" + satz + "_" + ((frame % 12 + 12) % 12) + ".png";
+    }
+
+    Bitmap koerperAsset(String datei, int sample) {
+        try (java.io.InputStream in = getAssets().open(datei)) {
             android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
             o.inSampleSize = sample;
             return android.graphics.BitmapFactory.decodeStream(in, null, o);
         } catch (Throwable t) { return null; }
+    }
+
+    /** Koerperteil auf dunklen Grund legen, mit Rand und Hautton (immer gleiche Groesse pro Satz). */
+    Bitmap koerperHintergrund(String datei, int ton) {
+        Bitmap k = koerperAsset(datei, 1);
+        if (k == null) return null;
+        int pad = Math.round(Math.max(k.getWidth(), k.getHeight()) * 0.12f);
+        Bitmap o = Bitmap.createBitmap(k.getWidth() + 2 * pad, k.getHeight() + 2 * pad, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(o);
+        cv.drawColor(0xFF2A2724);
+        Paint pt = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+        pt.setColorFilter(new android.graphics.LightingColorFilter(0xFF000000 | TON_MUL[ton], 0));
+        cv.drawBitmap(k, pad, pad, pt);
+        return o;
     }
 
     void koerperteilDialog() {
@@ -1195,7 +1216,7 @@ public class MainActivity extends Activity {
                     zeile = new LinearLayout(this);
                     grid.addView(zeile, lp(-1, -2, 0, 0, 0, 10));
                 }
-                final String id = KTEILE[i][0];
+                final String[] kt = KTEILE[i];
                 LinearLayout zelle = new LinearLayout(this);
                 zelle.setOrientation(LinearLayout.VERTICAL);
                 zelle.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1203,14 +1224,14 @@ public class MainActivity extends Activity {
                 zelle.setPadding(dp(6), dp(6), dp(6), dp(8));
                 ImageView iv = new ImageView(this);
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                Bitmap th = koerperAsset(id, 4);
+                Bitmap th = koerperAsset(koerperDatei(kt[0], kt[2], Integer.parseInt(kt[3])), 4);
                 if (th != null) {
                     iv.setImageBitmap(th);
                     iv.setColorFilter(new android.graphics.LightingColorFilter(0xFF000000 | TON_MUL[hautTon], 0));
                 }
                 zelle.addView(iv, new LinearLayout.LayoutParams(-1, dp(130)));
-                zelle.addView(tv(this, KTEILE[i][1], 12, TX, false), lp(-2, -2, 0, 4, 0, 0));
-                zelle.setOnClickListener(v -> { if (dlg[0] != null) dlg[0].dismiss(); koerperteilWaehlen(id); });
+                zelle.addView(tv(this, kt[1], 12, TX, false), lp(-2, -2, 0, 4, 0, 0));
+                zelle.setOnClickListener(v -> { if (dlg[0] != null) dlg[0].dismiss(); koerperteilWaehlen(kt); });
                 zeile.addView(zelle, new LinearLayout.LayoutParams(0, -2, 1f));
                 if (i % 2 == 0) ((LinearLayout.LayoutParams) zelle.getLayoutParams()).rightMargin = dp(10);
             }
@@ -1228,26 +1249,69 @@ public class MainActivity extends Activity {
     }
 
     /** Legt das Körperteil als Hintergrund-Foto ab (wie ein Foto der Körperstelle). */
-    void koerperteilWaehlen(final String id) {
+    void koerperteilWaehlen(final String[] kt) {
         final int ton = hautTon;
         bg.execute(() -> {
             boolean ok = false;
-            Bitmap k = koerperAsset(id, 1);
-            if (k != null) {
-                int pad = Math.round(Math.max(k.getWidth(), k.getHeight()) * 0.12f);
-                Bitmap o = Bitmap.createBitmap(k.getWidth() + 2 * pad, k.getHeight() + 2 * pad, Bitmap.Config.ARGB_8888);
-                Canvas cv = new Canvas(o);
-                cv.drawColor(0xFF2A2724);
-                Paint pt = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
-                pt.setColorFilter(new android.graphics.LightingColorFilter(0xFF000000 | TON_MUL[ton], 0));
-                cv.drawBitmap(k, pad, pad, pt);
+            Bitmap o = koerperHintergrund(koerperDatei(kt[0], kt[2], Integer.parseInt(kt[3])), ton);
+            if (o != null) {
                 try (FileOutputStream fo = new FileOutputStream(designDatei("arm.jpg"))) {
                     ok = o.compress(Bitmap.CompressFormat.JPEG, 92, fo);
                 } catch (Throwable t) { ok = false; }
+                try (FileOutputStream fo = new FileOutputStream(designDatei("koerper.txt"))) {
+                    if (kt[2] != null) fo.write((kt[2] + ";" + kt[3] + ";" + ton).getBytes("UTF-8"));
+                } catch (Throwable t) { }
+                if (kt[2] == null) designDatei("koerper.txt").delete();
             }
             final boolean fin = ok;
             runOnUiThread(() -> { if (fin) tabDesign(); else toast("Körperteil konnte nicht geladen werden"); });
         });
+    }
+
+    /** 360-Grad-Ansicht: das Körperteil um sich selbst drehen (z. B. Arm von Innen- auf Außenseite). */
+    void koerperDrehenDialog(final DesignView dv) {
+        String[] z = null;
+        try {
+            File f = designDatei("koerper.txt");
+            if (f.exists()) {
+                byte[] bb = new byte[(int) f.length()];
+                try (java.io.FileInputStream in = new java.io.FileInputStream(f)) { in.read(bb); }
+                z = new String(bb, "UTF-8").split(";");
+            }
+        } catch (Throwable t) { z = null; }
+        if (z == null || z.length < 3) { toast("Zum Drehen zuerst ein Körperteil wählen (Arm, Bein, Kopf, ganzer Körper)"); return; }
+        final String satz = z[0]; final int ton = Integer.parseInt(z[2]);
+        final int[] fr = {Integer.parseInt(z[1])};
+        final LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setPadding(dp(18), dp(10), dp(18), dp(6));
+        final TextView grad = tv(this, (fr[0] * 30) + "°", 18, EM2, true);
+        b.addView(grad);
+        final SeekBar sb = new SeekBar(this);
+        sb.setMax(11); sb.setProgress(fr[0]);
+        sb.setProgressTintList(ColorStateList.valueOf(EM)); sb.setThumbTintList(ColorStateList.valueOf(TX));
+        b.addView(sb, lp(-1, -2, 0, 8, 0, 8));
+        final Runnable zeig = () -> {
+            Bitmap o = koerperHintergrund(koerperDatei(null, satz, fr[0]), ton);
+            if (o != null) dv.armErsetzen(o);
+            grad.setText((fr[0] * 30) + "°");
+            try (FileOutputStream fo = new FileOutputStream(designDatei("koerper.txt"))) {
+                fo.write((satz + ";" + fr[0] + ";" + ton).getBytes("UTF-8"));
+            } catch (Throwable t) { }
+        };
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s, int p, boolean u) { if (u && p != fr[0]) { fr[0] = p; zeig.run(); } }
+            public void onStartTrackingTouch(SeekBar s) { }
+            public void onStopTrackingTouch(SeekBar s) { }
+        });
+        LinearLayout zz = new LinearLayout(this);
+        TextView l = knopf(this, "⟲ 30°", PN, LN, TX, 14);
+        TextView r = knopf(this, "⟳ 30°", PN, LN, TX, 14);
+        l.setOnClickListener(v -> { fr[0] = (fr[0] + 11) % 12; sb.setProgress(fr[0]); zeig.run(); });
+        r.setOnClickListener(v -> { fr[0] = (fr[0] + 1) % 12; sb.setProgress(fr[0]); zeig.run(); });
+        zz.addView(l, weight(1f, -2, 6)); zz.addView(r, weight(1f, -2, 6));
+        b.addView(zz, lp(-1, -2, 0, 4, 0, 4));
+        dialog().setTitle("Körperteil drehen (360°)").setView(b).setPositiveButton("Fertig", null).show();
     }
 
     View schritt(String titel, File datei, boolean motiv, String t1, final Runnable r1, String t2, final Runnable r2) {
@@ -1855,10 +1919,12 @@ public class MainActivity extends Activity {
             });
             final TextView umk = knopf(this, "Hell/Dunkel", PN, LN, TX, 12);
             umk.setOnClickListener(v -> dv.umkehren());
-            final TextView hgd = knopf(this, "Arm drehen", PN, LN, TX, 12);
+            final TextView hgd = knopf(this, "Bild drehen", PN, LN, TX, 12);
+            final TextView k360 = knopf(this, "360° Ansicht", PN, LN, EM2, 12);
+            k360.setOnClickListener(v -> koerperDrehenDialog(dv));
             hgd.setOnClickListener(v -> hintergrundDrehenDialog(dv));
-            TextView[] ak = {schrift, spieg, symm, umk, hgd, alsV, tl, zh};
-            String[] akn = {"Schriftzug", "Spiegeln", "Symmetrie", "Hell/Dunkel", "Arm drehen", "Als Vorlage", "Teil löschen", "Zurückholen"};
+            TextView[] ak = {k360, schrift, spieg, symm, umk, hgd, alsV, tl, zh};
+            String[] akn = {"360° Ansicht", "Schriftzug", "Spiegeln", "Symmetrie", "Hell/Dunkel", "Bild drehen", "Als Vorlage", "Teil löschen", "Zurückholen"};
             for (int i = 0; i < ak.length; i++) {
                 ak[i].setText(akn[i].toUpperCase());
                 ak[i].setPadding(dp(12), dp(10), dp(12), dp(10));
