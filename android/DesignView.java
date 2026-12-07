@@ -336,6 +336,12 @@ public class DesignView extends View {
 
     void radierZurueck() { rueckgaengig(); }
 
+    /** Kopie des Bildes vom gewaehlten Teil, so wie es angezeigt wird (z. B. mit ausgeblendetem Weiss). */
+    Bitmap aktivAnzeige() {
+        Teil t = aktiv();
+        return t == null ? null : t.anzeige.copy(Bitmap.Config.ARGB_8888, true);
+    }
+
     /** Kopie des Bildes vom gewaehlten Teil (fuer die Freistellung). */
     Bitmap aktivBild() {
         Teil t = aktiv();

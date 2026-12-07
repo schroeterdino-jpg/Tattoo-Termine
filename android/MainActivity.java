@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
     static final String REPO = "schroeterdino-jpg/Tattoo-Termine";
     static final String FP = "de.schroeter.stichtag.fp";
     static final String WA_STANDARD = "Hallo {name}, ich erinnere dich an deinen Tattoo-Termin am {datum} um {zeit} Uhr. Bis dahin! 🖤";
-    static final int R_FOTO = 1, R_GALERIE = 2, R_ARM_GAL = 3, R_ARM_CAM = 4, R_MOTIV = 5, R_MOTIV_PLUS = 6;
+    static final int R_FOTO = 1, R_GALERIE = 2, R_ARM_GAL = 3, R_ARM_CAM = 4, R_MOTIV = 5, R_MOTIV_PLUS = 6, R_VORLAGE = 7;
     DesignView aktDv;
 
     FrameLayout inhalt;
@@ -850,7 +850,143 @@ public class MainActivity extends Activity {
             });
         } else if (req == R_MOTIV && data != null && data.getData() != null) {
             motivImportieren(data.getData());
+        } else if (req == R_VORLAGE && data != null) {
+            final List<Uri> us = new ArrayList<>();
+            if (data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) us.add(data.getClipData().getItemAt(i).getUri());
+            else if (data.getData() != null) us.add(data.getData());
+            bg.execute(() -> {
+                int ok = 0;
+                for (Uri u : us) if (importiere(u, new File(vorlagenDir(), "v_" + System.nanoTime() + ".png"), true, 1400)) ok++;
+                final int n = ok;
+                runOnUiThread(() -> { toast(n + " Vorlage" + (n == 1 ? "" : "n") + " hinzugefügt"); if (vorlagenNeu != null) vorlagenNeu.run(); });
+            });
         }
+    }
+
+    // ------------------------------------------------------------------ Vorlagen-Bibliothek
+    Runnable vorlagenNeu;
+
+    File vorlagenDir() {
+        File d = new File(getFilesDir(), "vorlagen");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    /** Speichert ein Motiv (zugeschnitten auf den sichtbaren Teil) in der Bibliothek. */
+    void vorlageSpeichern(final Bitmap b) {
+        bg.execute(() -> {
+            try {
+                Bitmap z = beschneiden(b);
+                try (FileOutputStream o = new FileOutputStream(new File(vorlagenDir(), "v_" + System.nanoTime() + ".png"))) { z.compress(Bitmap.CompressFormat.PNG, 100, o); }
+                runOnUiThread(() -> toast("In der Bibliothek gespeichert"));
+            } catch (Throwable t) { runOnUiThread(() -> toast("Speichern ging nicht")); }
+        });
+    }
+
+    static Bitmap beschneiden(Bitmap b) {
+        int w = b.getWidth(), h = b.getHeight();
+        int[] px = new int[w * h];
+        b.getPixels(px, 0, w, 0, 0, w, h);
+        int x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if ((px[y * w + x] >>> 24) > 10) {
+            if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        }
+        if (x1 < 0) return b;
+        return Bitmap.createBitmap(b, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    }
+
+    /**
+     * Bibliothek als Vollbild-Fenster. wahl != null: Tippen wählt die Vorlage aus (Werkstatt).
+     * wahl == null: Verwaltung (als Motiv wählen oder löschen).
+     */
+    void vorlagenDialog(final java.util.function.Consumer<File> wahl) {
+        final Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        LinearLayout w = new LinearLayout(this);
+        w.setOrientation(LinearLayout.VERTICAL);
+        w.setBackgroundColor(BG);
+        w.setPadding(dp(16), dp(34), dp(16), dp(12));
+        LinearLayout kopf = new LinearLayout(this);
+        kopf.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout kt = new LinearLayout(this); kt.setOrientation(LinearLayout.VERTICAL);
+        kt.addView(tv(this, wahl != null ? "TIPPEN = EINFÜGEN" : "ZUM ZUSAMMENSETZEN", 11, EM, true));
+        kt.addView(tv(this, "Vorlagen", 28, TX, true));
+        kopf.addView(kt, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView zu = knopf(this, "Schließen", PN, LN, TX, 13);
+        zu.setOnClickListener(v -> dlg.dismiss());
+        kopf.addView(zu, new LinearLayout.LayoutParams(dp(112), -2));
+        w.addView(kopf, new LinearLayout.LayoutParams(-1, -2));
+        TextView neu = knopf(this, "Aus der Galerie hinzufügen", EM, 0, TX, 14);
+        neu.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("image/*");
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            startActivityForResult(Intent.createChooser(i, "Bilder für die Bibliothek wählen"), R_VORLAGE);
+        });
+        w.addView(neu, lp(-1, -2, 0, 12, 0, 0));
+        final LinearLayout raster = new LinearLayout(this);
+        raster.setOrientation(LinearLayout.VERTICAL);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(raster);
+        w.addView(sv, lp(-1, 0, 0, 12, 0, 0));
+        ((LinearLayout.LayoutParams) sv.getLayoutParams()).weight = 1f;
+        final Runnable fuellen = () -> {
+            raster.removeAllViews();
+            File[] fs = vorlagenDir().listFiles();
+            if (fs == null || fs.length == 0) {
+                raster.addView(tv(this, "Noch leer. Oben Bilder aus der Galerie hinzufügen, oder in der Werkstatt ein Teil wählen und „Als Vorlage“ tippen.", 15, GR, false));
+                return;
+            }
+            java.util.Arrays.sort(fs, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+            LinearLayout reihe = null;
+            for (int i = 0; i < fs.length; i++) {
+                if (i % 3 == 0) { reihe = new LinearLayout(this); raster.addView(reihe, lp(-1, -2, 0, 0, 0, 8)); }
+                final File f = fs[i];
+                FrameLayout fl = new FrameLayout(this);
+                fl.setBackgroundColor(0xFFE9E5DA);
+                ImageView iv = new ImageView(this);
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                iv.setPadding(dp(6), dp(6), dp(6), dp(6));
+                fl.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+                bild(iv, f, dp(200));
+                fl.setOnClickListener(v -> {
+                    if (wahl != null) { dlg.dismiss(); wahl.accept(f); return; }
+                    dialog().setTitle("Vorlage")
+                            .setPositiveButton("Als Motiv wählen", (d, q) -> {
+                                bg.execute(() -> {
+                                    try {
+                                        java.io.FileInputStream in = new java.io.FileInputStream(f);
+                                        try (FileOutputStream o = new FileOutputStream(designDatei("motiv.png"))) {
+                                            byte[] buf = new byte[8192]; int n;
+                                            while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+                                        } finally { in.close(); }
+                                        runOnUiThread(() -> { dlg.dismiss(); toast("Als Motiv gewählt"); tab = 2; navMarkieren(); tabDesign(); });
+                                    } catch (Throwable t) { runOnUiThread(() -> toast("Ging nicht")); }
+                                });
+                            })
+                            .setNeutralButton("Löschen", (d, q) -> { f.delete(); if (vorlagenNeu != null) vorlagenNeu.run(); })
+                            .setNegativeButton("Schließen", null).show();
+                });
+                fl.setOnLongClickListener(v -> {
+                    dialog().setTitle("Vorlage löschen?")
+                            .setPositiveButton("Löschen", (d, q) -> { f.delete(); if (vorlagenNeu != null) vorlagenNeu.run(); })
+                            .setNegativeButton("Behalten", null).show();
+                    return true;
+                });
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(110), 1f);
+                p.setMargins(0, 0, i % 3 == 2 ? 0 : dp(8), 0);
+                reihe.addView(fl, p);
+                if (i == fs.length - 1) for (int k = i % 3 + 1; k < 3; k++) {
+                    View leer = new View(this);
+                    LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, dp(110), 1f);
+                    p2.setMargins(0, 0, k == 2 ? 0 : dp(8), 0);
+                    reihe.addView(leer, p2);
+                }
+            }
+        };
+        vorlagenNeu = fuellen;
+        dlg.setOnDismissListener(d -> vorlagenNeu = null);
+        fuellen.run();
+        dlg.setContentView(w);
+        dlg.show();
     }
 
     void motivImportieren(final Uri u) {
@@ -1011,6 +1147,9 @@ public class MainActivity extends Activity {
         TextView gd = knopf(this, "Gespeicherte Designs", PN, LN, TX, 14);
         gd.setOnClickListener(v -> designsSeite());
         c.addView(gd, lp(-1, -2, 0, 12, 0, 0));
+        TextView vb = knopf(this, "Vorlagen-Bibliothek", PN, LN, EM2, 14);
+        vb.setOnClickListener(v -> vorlagenDialog(null));
+        c.addView(vb, lp(-1, -2, 0, 12, 0, 0));
         zeige(alsSeite(c), true);
     }
 
@@ -1463,10 +1602,17 @@ public class MainActivity extends Activity {
         });
         rz.setOnClickListener(v -> dv.radierZurueck());
         swb.setOnClickListener(v -> { boolean an = dv.schwarzWeiss(); schalter(swb, an); });
-        plus.setOnClickListener(v -> {
-            Intent i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("image/*");
-            startActivityForResult(Intent.createChooser(i, "Weiteres Motiv wählen"), R_MOTIV_PLUS);
-        });
+        plus.setOnClickListener(v -> dialog().setTitle("Motiv hinzufügen")
+                .setItems(new String[]{"Aus der Bibliothek", "Aus der Galerie"}, (d, which) -> {
+                    if (which == 0) vorlagenDialog(f -> {
+                        Bitmap b = laden(f, 1400);
+                        if (b != null) { dv.teilHinzu(b); toast("Vorlage eingefügt"); } else toast("Vorlage ging nicht auf");
+                    });
+                    else {
+                        Intent i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("image/*");
+                        startActivityForResult(Intent.createChooser(i, "Weiteres Motiv wählen"), R_MOTIV_PLUS);
+                    }
+                }).show());
         final String NORMAL = "ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN";
         dv.rueck = text -> runOnUiThread(() -> {
             hinweis.setText(text);
@@ -1605,8 +1751,13 @@ public class MainActivity extends Activity {
             reg.addView(hs, lp(-1, -2, 0, 4, 0, 0));
             // Aktionen
             LinearLayout akt = new LinearLayout(this);
-            TextView[] ak = {schrift, spieg, symm, tl, zh};
-            String[] akn = {"Schriftzug", "Spiegeln", "Symmetrie", "Teil löschen", "Zurückholen"};
+            final TextView alsV = knopf(this, "Als Vorlage", PN, LN, EM2, 12);
+            alsV.setOnClickListener(v -> {
+                Bitmap b = dv.aktivAnzeige();
+                if (b == null) toast("Erst ein Motiv wählen"); else vorlageSpeichern(b);
+            });
+            TextView[] ak = {schrift, spieg, symm, alsV, tl, zh};
+            String[] akn = {"Schriftzug", "Spiegeln", "Symmetrie", "Als Vorlage", "Teil löschen", "Zurückholen"};
             for (int i = 0; i < ak.length; i++) {
                 ak[i].setText(akn[i].toUpperCase());
                 ak[i].setPadding(dp(12), dp(10), dp(12), dp(10));
