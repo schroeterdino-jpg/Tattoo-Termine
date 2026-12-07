@@ -28,6 +28,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     volatile int hautton = 0;
     volatile float deckkraft = 0.85f;
     volatile boolean radieren = false;
+    volatile boolean dehnen = false;
     volatile float pinsel = 0.05f;
     private Bitmap maske;
     private final java.util.ArrayList<Bitmap> rueck = new java.util.ArrayList<>();
@@ -51,7 +52,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     private volatile float groesse = 0.55f, winkel = 0f, seitenv = 1f;
 
     // OpenGL
-    private int prog = 0, aPos, aNrm, uVP, uSkin, uLight, uTex, uHas, uOp, uO, uR, uU, uF;
+    private int prog = 0, aPos, aNrm, uVP, uSkin, uLight, uTex, uHas, uOp, uO, uR, uU, uF, uRahmen;
     private int breite = 1, hoehe = 1;
     private volatile Bild grab;
 
@@ -64,7 +65,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     private static final String FS =
             "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
           + "varying vec3 vPos; varying vec3 vNrm;\n"
-          + "uniform vec3 uSkin; uniform vec3 uLight; uniform sampler2D uTex; uniform float uHas; uniform float uOp;\n"
+          + "uniform vec3 uSkin; uniform vec3 uLight; uniform sampler2D uTex; uniform float uHas; uniform float uOp; uniform float uRahmen;\n"
           + "uniform vec3 uO; uniform vec3 uR; uniform vec3 uU; uniform vec3 uF;\n"
           + "void main(){\n"
           + " vec3 n=normalize(vNrm);\n"
@@ -81,6 +82,11 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
           + "   vec3 c=tx.a>0.003 ? tx.rgb/tx.a : vec3(0.0);\n"
           + "   c=mix(c,c*uSkin*1.4,0.25)*light;\n"
           + "   col=mix(col,c,a);\n"
+          + "   if(uRahmen>0.5){\n"
+          + "    float ex=min(t.x,1.0-t.x), ey=min(t.y,1.0-t.y);\n"
+          + "    bool rand=ex<0.012||ey<0.012||(ex<0.07&&ey<0.07)||(abs(t.x-0.5)<0.05&&ey<0.03)||(abs(t.y-0.5)<0.05&&ex<0.03);\n"
+          + "    if(rand) col=mix(col,vec3(0.96,0.78,0.30),0.92*face);\n"
+          + "   }\n"
           + "  }\n"
           + " }\n"
           + " gl_FragColor=vec4(col,1.0);\n"
@@ -200,6 +206,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     // ------------------------------------------------------------------ Tattoo-Modus
     void radieren(boolean an) {
         radieren = an;
+        if (an) dehnen = false;
         if (an) tattooModus = false;
         requestRender();
     }
@@ -253,8 +260,79 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
         }
     }
 
+    void dehnen(boolean an) {
+        dehnen = an && hat;
+        if (dehnen) { tattooModus = false; radieren = false; }
+        requestRender();
+    }
+
+    // Dehnen: am Rand oder an der Ecke des Tattoos ziehen
+    private int dhx = 0, dhy = 0;
+    private boolean dAktiv = false;
+
+    private float[] schirm(float[] w) {
+        float[] r = new float[4];
+        Matrix.multiplyMV(r, 0, vp(), 0, new float[]{w[0], w[1], w[2], 1f}, 0);
+        return new float[]{(r[0] / r[3] * 0.5f + 0.5f) * breite, (0.5f - r[1] / r[3] * 0.5f) * hoehe};
+    }
+
+    private void dehnenTouch(MotionEvent e) {
+        double wk = Math.toRadians(winkel);
+        float c = (float) Math.cos(wk), s = (float) Math.sin(wk);
+        float[] rw = new float[3], uw = new float[3];
+        for (int i = 0; i < 3; i++) { rw[i] = baseR[i] * c + baseU[i] * s; uw[i] = -baseR[i] * s + baseU[i] * c; }
+        float W = groesse, Hh = groesse * seitenv;
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN: {
+                lx = e.getX(); ly = e.getY(); dAktiv = false;
+                float best = getResources().getDisplayMetrics().density * 56f;
+                best *= best;
+                for (int hx = -1; hx <= 1; hx++) for (int hy = -1; hy <= 1; hy++) {
+                    if (hx == 0 && hy == 0) continue;
+                    float[] w = new float[3];
+                    for (int i = 0; i < 3; i++) w[i] = ort[i] + rw[i] * hx * W / 2f + uw[i] * hy * Hh / 2f;
+                    float[] sp = schirm(w);
+                    float dd = (sp[0] - lx) * (sp[0] - lx) + (sp[1] - ly) * (sp[1] - ly);
+                    if (dd < best) { best = dd; dhx = hx; dhy = hy; dAktiv = true; }
+                }
+                break;
+            }
+            case MotionEvent.ACTION_MOVE: {
+                if (!dAktiv || e.getPointerCount() >= 2) break;
+                float dx = e.getX() - lx, dy = e.getY() - ly;
+                lx = e.getX(); ly = e.getY();
+                float[] o0 = schirm(ort);
+                float[] pr = {ort[0] + rw[0], ort[1] + rw[1], ort[2] + rw[2]};
+                float[] pu = {ort[0] + uw[0], ort[1] + uw[1], ort[2] + uw[2]};
+                float[] a = schirm(pr), b = schirm(pu);
+                float rx = a[0] - o0[0], ry = a[1] - o0[1], ux = b[0] - o0[0], uy = b[1] - o0[1];
+                float nr = rx * rx + ry * ry, nu = ux * ux + uy * uy;
+                if (dhx != 0 && nr > 1f) {
+                    float amt = (dx * rx + dy * ry) / nr;
+                    float nW = Math.max(0.05f, Math.min(2.5f, W + dhx * amt));
+                    float dW = nW - W;
+                    for (int i = 0; i < 3; i++) ort[i] += rw[i] * dhx * dW / 2f;
+                    W = nW;
+                }
+                if (dhy != 0 && nu > 1f) {
+                    float amt = (dx * ux + dy * uy) / nu;
+                    float nH = Math.max(0.05f, Math.min(3.5f, Hh + dhy * amt));
+                    float dH = nH - Hh;
+                    for (int i = 0; i < 3; i++) ort[i] += uw[i] * dhy * dH / 2f;
+                    Hh = nH;
+                }
+                groesse = W; seitenv = Hh / W;
+                break;
+            }
+            case MotionEvent.ACTION_POINTER_DOWN: case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
+                dAktiv = false; break;
+            default: break;
+        }
+    }
+
     void modus(boolean tattoo) {
         radieren = false;
+        dehnen = false;
         tattooModus = tattoo;
         if (tattoo) {
             kameraAchsen(baseR, baseU, vor);
@@ -278,6 +356,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+        if (dehnen && hat) { dehnenTouch(e); requestRender(); return true; }
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 lx = e.getX(); ly = e.getY(); ld = 0; ziehen = false;
@@ -363,6 +442,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
         uTex = GLES20.glGetUniformLocation(prog, "uTex");
         uHas = GLES20.glGetUniformLocation(prog, "uHas");
         uOp = GLES20.glGetUniformLocation(prog, "uOp");
+        uRahmen = GLES20.glGetUniformLocation(prog, "uRahmen");
         uO = GLES20.glGetUniformLocation(prog, "uO");
         uR = GLES20.glGetUniformLocation(prog, "uR");
         uU = GLES20.glGetUniformLocation(prog, "uU");
@@ -431,6 +511,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
             boolean zeigen = hat && tex != 0;
             GLES20.glUniform1f(uHas, zeigen ? 1f : 0f);
             GLES20.glUniform1f(uOp, deckkraft);
+            GLES20.glUniform1f(uRahmen, dehnen ? 1f : 0f);
             if (zeigen) {
                 double w = Math.toRadians(winkel);
                 float c = (float) Math.cos(w), s = (float) Math.sin(w);
