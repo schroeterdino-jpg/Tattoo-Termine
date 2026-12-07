@@ -129,6 +129,25 @@ public class DesignView extends View {
         invalidate();
     }
 
+    /** Kopie des Bildes vom gewaehlten Teil (fuer die Freistellung). */
+    Bitmap aktivBild() {
+        Teil t = aktiv();
+        return t == null ? null : t.orig.copy(Bitmap.Config.ARGB_8888, true);
+    }
+
+    /** Ersetzt das Bild des gewaehlten Teils (z. B. freigestellt); "Strich zurueck" holt das alte wieder. */
+    void aktivErsetzen(Bitmap neu) {
+        Teil t = aktiv();
+        if (t == null || neu == null) return;
+        if (neu.getWidth() != t.orig.getWidth() || neu.getHeight() != t.orig.getHeight())
+            neu = Bitmap.createScaledBitmap(neu, t.orig.getWidth(), t.orig.getHeight(), true);
+        radStapel.add(new Object[]{t, t.orig.copy(Bitmap.Config.ARGB_8888, true)});
+        if (radStapel.size() > 8) radStapel.remove(0);
+        t.orig = neu.copy(Bitmap.Config.ARGB_8888, true);
+        t.anzeige = anzeigeVon(t);
+        invalidate();
+    }
+
     private void radiere(Teil t, float x, float y, boolean neu) {
         Matrix inv = new Matrix();
         if (!t.matrix().invert(inv)) return;

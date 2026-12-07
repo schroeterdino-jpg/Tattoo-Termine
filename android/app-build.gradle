@@ -38,4 +38,6 @@ android {
 dependencies {
     // Nur fuer das sichere Teilen und Aufnehmen von Fotos (FileProvider)
     implementation 'androidx.core:core:1.12.0'
+    // KI-Freistellung (Hauptmotiv ausschneiden), laeuft auf dem Handy
+    implementation 'com.google.mlkit:subject-segmentation:16.0.0-beta1'
 }
