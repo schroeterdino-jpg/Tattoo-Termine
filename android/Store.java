@@ -49,7 +49,7 @@ final class Store {
         } catch (Throwable ignored) { }
         if (root == null) root = new JSONObject();
         try {
-            for (String k : new String[]{"kunden", "termine", "fotos", "ausgaben"}) if (!root.has(k)) root.put(k, new JSONArray());
+            for (String k : new String[]{"kunden", "termine", "fotos", "ausgaben", "designs"}) if (!root.has(k)) root.put(k, new JSONArray());
         } catch (Throwable ignored) { }
     }
 
