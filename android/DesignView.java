@@ -117,199 +117,140 @@ public class DesignView extends View {
         return t.sw;
     }
 
-    // ---- Freistellen durch Markieren (gruen = behalten, rot = weg)
-    private final ArrayList<float[]> markPunkte = new ArrayList<>();
+    // ---- Freistellen durch Antippen (SAM 2.1 Tiny, auf dem Handy)
+    private final ArrayList<float[]> markPunkte = new ArrayList<>();   // {x, y, radius, farbe} in Teil-Koordinaten (Mitte = 0)
+    private final ArrayList<float[][]> samMasken = new ArrayList<>();  // je Tipp: 3 Masken (klein, mittel, gross)
+    private Sam.Merkmale samM;
+    private Bitmap samOrig;
+    private Teil samTeil;
+    private Rueck samMeldung;
+    private int samVariante = 1;
+    private boolean samBusy, mtap;
+    private float mx, my;
 
-    void markierenLeeren() { markPunkte.clear(); invalidate(); }
+    void samVariante(int v) { samVariante = v; samVorschau(); }
 
-    private void markPunkt(Teil t, float x, float y, boolean neu) {
-        Matrix inv = new Matrix();
-        if (!t.matrix().invert(inv)) return;
-        float[] q = {x, y};
-        inv.mapPoints(q);
-        float r = Ui.dp(10) / t.sc;
-        if (!neu && !markPunkte.isEmpty()) {
-            float[] l = markPunkte.get(markPunkte.size() - 1);
-            if (Math.hypot(q[0] - l[0], q[1] - l[1]) < r * 0.5f && l[3] == markFarbe) return;
-        }
-        markPunkte.add(new float[]{q[0], q[1], r, markFarbe});
+    /** Verlaesst den Antipp-Modus und stellt das Original wieder her (falls nicht uebernommen). */
+    void markierenLeeren() {
+        markPunkte.clear(); samMasken.clear(); samM = null;
+        if (samOrig != null && samTeil != null && teile.contains(samTeil)) { samTeil.orig = samOrig; samTeil.anzeige = anzeigeVon(samTeil); }
+        samOrig = null; samTeil = null;
+        invalidate();
     }
 
-    /** Rechnet im Hintergrund die Freistellung aus den Markierungen und setzt sie ein. */
-    void markierenAnwenden(final Runnable fertig, final Rueck meldung) {
+    /** Analysiert das Bild des gewaehlten Teils im Hintergrund. */
+    void samStart(final Rueck meldung, final Runnable bereit) {
         final Teil t = aktiv();
-        if (t == null) { fertig.run(); return; }
-        final Bitmap src = t.orig.copy(Bitmap.Config.ARGB_8888, true);
-        final ArrayList<float[]> pts = new ArrayList<>();
-        for (float[] q : markPunkte) pts.add(new float[]{q[0] + src.getWidth() / 2f, q[1] + src.getHeight() / 2f, q[2], q[3]});
+        if (t == null) { bereit.run(); return; }
+        samTeil = t; samMeldung = meldung;
+        samOrig = t.orig.copy(Bitmap.Config.ARGB_8888, true);
+        markPunkte.clear(); samMasken.clear(); samM = null; samBusy = true;
+        final Bitmap src = samOrig;
         new Thread(() -> {
-            Bitmap res = null;
-            try { res = freistellenMarkiert(src, pts); } catch (Throwable ignored) { }
-            final Bitmap r = res;
+            Sam.Merkmale m = null; Throwable fe = null;
+            try { m = Sam.analysiere(getContext(), src); } catch (Throwable e) { fe = e; }
+            final Sam.Merkmale mm = m; final Throwable ff = fe;
             post(() -> {
-                if (r == null) meldung.los("ES FEHLEN GRÜNE UND ROTE STRICHE · BEIDE FARBEN MALEN");
-                else {
-                    aktivErsetzen(r);
-                    markPunkte.clear();
-                    meldung.los("FREIGESTELLT · MIT „STRICH ZURÜCK“ RÜCKGÄNGIG · MIT DEM RADIERER NACHARBEITEN");
-                }
-                fertig.run();
+                samBusy = false;
+                if (mm == null) meldung.los("ANALYSE GING NICHT: " + (ff == null ? "?" : ff.getClass().getSimpleName()));
+                else { samM = mm; meldung.los("TIPPE AUF DEN VOGEL (GRÜN) · AUF STÖRENDES MIT „WEG“"); }
+                bereit.run();
             });
         }).start();
     }
 
-    private static float[][] kmeans(float[][] s, int k) {
-        k = Math.min(k, s.length);
-        float[][] c = new float[k][3];
-        for (int i = 0; i < k; i++) c[i] = s[(int) ((long) i * s.length / k)].clone();
-        int[] z = new int[s.length];
-        for (int it = 0; it < 8; it++) {
-            for (int i = 0; i < s.length; i++) {
-                float best = Float.MAX_VALUE;
-                for (int j = 0; j < k; j++) {
-                    float dr = s[i][0] - c[j][0], dg = s[i][1] - c[j][1], db = s[i][2] - c[j][2];
-                    float dd = dr * dr + dg * dg + db * db;
-                    if (dd < best) { best = dd; z[i] = j; }
+    private void samTipp(final Teil t, float x, float y) {
+        if (samM == null || samOrig == null || samBusy) return;
+        Matrix inv = new Matrix();
+        if (!t.matrix().invert(inv)) return;
+        final float[] q = {x, y};
+        inv.mapPoints(q);
+        final int W = samOrig.getWidth(), H = samOrig.getHeight();
+        final float px = q[0] + W / 2f, py = q[1] + H / 2f;
+        if (px < 0 || py < 0 || px >= W || py >= H) return;
+        final float fb = markFarbe;
+        samBusy = true;
+        if (samMeldung != null) samMeldung.los("RECHNE …");
+        new Thread(() -> {
+            float[][] r = null;
+            try { r = Sam.tippen(getContext(), samM, px / W, py / H); } catch (Throwable ignored) { }
+            final float[][] rr = r;
+            post(() -> {
+                samBusy = false;
+                if (rr == null) { if (samMeldung != null) samMeldung.los("DAS GING NICHT · NOCHMAL TIPPEN"); }
+                else {
+                    markPunkte.add(new float[]{q[0], q[1], Ui.dp(7) / t.sc, fb});
+                    samMasken.add(rr);
+                    samVorschau();
+                    if (samMeldung != null) samMeldung.los("NOCH EIN TIPP FÜR FEHLENDES · ODER „KLEIN/MITTEL/GROSS“ WÄHLEN · DANN „FERTIG“");
                 }
-            }
-            float[][] sum = new float[k][3]; int[] n = new int[k];
-            for (int i = 0; i < s.length; i++) { for (int a = 0; a < 3; a++) sum[z[i]][a] += s[i][a]; n[z[i]]++; }
-            for (int j = 0; j < k; j++) if (n[j] > 0) for (int a = 0; a < 3; a++) c[j][a] = sum[j][a] / n[j];
-        }
-        return c;
+                invalidate();
+            });
+        }).start();
     }
 
-    private static float abstandZu(float[][] c, float r, float g, float b) {
-        float best = Float.MAX_VALUE;
-        for (float[] m : c) {
-            float dr = r - m[0], dg = g - m[1], db = b - m[2];
-            best = Math.min(best, dr * dr + dg * dg + db * db);
-        }
-        return best;
-    }
-
-    static Bitmap freistellenMarkiert(Bitmap src, ArrayList<float[]> pts) {
-        int W = src.getWidth(), H = src.getHeight();
-        float f = Math.min(1f, 480f / Math.max(W, H));
-        int w = Math.max(8, Math.round(W * f)), h = Math.max(8, Math.round(H * f));
-        Bitmap sm = Bitmap.createScaledBitmap(src, w, h, true);
-        int[] px = new int[w * h];
-        sm.getPixels(px, 0, w, 0, 0, w, h);
-        byte[] lab = new byte[w * h]; // 0 offen, 1 Vogel, 2 Hintergrund
-        for (float[] q : pts) {
-            float cx = q[0] * f, cy = q[1] * f, rr = Math.max(1.5f, q[2] * f);
-            for (int y = Math.max(0, (int) (cy - rr)); y <= Math.min(h - 1, (int) (cy + rr)); y++)
-                for (int x = Math.max(0, (int) (cx - rr)); x <= Math.min(w - 1, (int) (cx + rr)); x++)
-                    if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= rr * rr) lab[y * w + x] = (byte) (q[3] > 0.5f ? 1 : 2);
-        }
-        int nf = 0, nb = 0;
-        for (int i = 0; i < lab.length; i++) {
-            if (lab[i] == 0 && (px[i] >>> 24) < 30) lab[i] = 2;
-            if (lab[i] == 1) nf++; else if (lab[i] == 2) nb++;
-        }
-        if (nf < 5) return null;
-        boolean hatRot = false;
-        for (float[] q : pts) if (q[3] < 0.5f) hatRot = true;
-        if (!hatRot && nb < 20) return null;
-        float[] cr = new float[w * h], cg = new float[w * h], cb = new float[w * h];
-        for (int i = 0; i < px.length; i++) { cr[i] = (px[i] >> 16) & 255; cg[i] = (px[i] >> 8) & 255; cb[i] = px[i] & 255; }
-        ArrayList<float[]> sf = new ArrayList<>(), sb = new ArrayList<>();
-        int stF = Math.max(1, nf / 3000), stB = Math.max(1, nb / 3000), cF = 0, cB = 0;
-        for (int i = 0; i < lab.length; i++) {
-            if (lab[i] == 1 && (cF++ % stF) == 0) sf.add(new float[]{cr[i], cg[i], cb[i]});
-            else if (lab[i] == 2 && (px[i] >>> 24) >= 30 && (cB++ % stB) == 0) sb.add(new float[]{cr[i], cg[i], cb[i]});
-        }
-        if (sb.isEmpty()) return null;
-        float[][] mf = kmeans(sf.toArray(new float[0][]), 5), mb = kmeans(sb.toArray(new float[0][]), 5);
-        float[] pf = new float[w * h], p = new float[w * h];
-        for (int i = 0; i < p.length; i++) {
-            float dF = abstandZu(mf, cr[i], cg[i], cb[i]), dB = abstandZu(mb, cr[i], cg[i], cb[i]);
-            pf[i] = (dB + 1f) / (dF + dB + 2f);
-            p[i] = lab[i] == 1 ? 1f : lab[i] == 2 ? 0f : pf[i];
-        }
-        // Kantengewichte
-        float[] wr = new float[w * h], wd = new float[w * h];
-        double sum = 0; int cnt = 0;
-        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-            int i = y * w + x;
-            if (x + 1 < w) { float dd = sq(cr[i] - cr[i + 1]) + sq(cg[i] - cg[i + 1]) + sq(cb[i] - cb[i + 1]); wr[i] = dd; sum += dd; cnt++; }
-            if (y + 1 < h) { float dd = sq(cr[i] - cr[i + w]) + sq(cg[i] - cg[i + w]) + sq(cb[i] - cb[i + w]); wd[i] = dd; sum += dd; cnt++; }
-        }
-        float sig2 = (float) Math.max(50.0, sum / Math.max(1, cnt));
-        for (int i = 0; i < wr.length; i++) { wr[i] = (float) Math.exp(-wr[i] / (2 * sig2)) + 0.01f; wd[i] = (float) Math.exp(-wd[i] / (2 * sig2)) + 0.01f; }
-        final float lam = 0.9f;
-        for (int it = 0; it < 120; it++) {
-            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-                int i = y * w + x;
-                if (lab[i] != 0) continue;
-                float s = 0, ws = 0;
-                if (x > 0) { s += wr[i - 1] * p[i - 1]; ws += wr[i - 1]; }
-                if (x + 1 < w) { s += wr[i] * p[i + 1]; ws += wr[i]; }
-                if (y > 0) { s += wd[i - w] * p[i - w]; ws += wd[i - w]; }
-                if (y + 1 < h) { s += wd[i] * p[i + w]; ws += wd[i]; }
-                p[i] = (1 - lam) * pf[i] + lam * (ws > 0 ? s / ws : pf[i]);
+    /** Rechnet aus den Tipps das Bild mit Durchsichtigkeit. */
+    private Bitmap samErgebnis() {
+        int W = samOrig.getWidth(), H = samOrig.getHeight(), M = Sam.M;
+        float[] c = new float[M * M];
+        boolean gruen = false;
+        for (float[] pt : markPunkte) if (pt[3] > 0.5f) gruen = true;
+        for (int i = 0; i < c.length; i++) {
+            float g = -10f, r = -1e9f;
+            for (int k = 0; k < markPunkte.size(); k++) {
+                float l = samMasken.get(k)[samVariante][i];
+                if (markPunkte.get(k)[3] > 0.5f) g = Math.max(g, l); else r = Math.max(r, l);
             }
-        }
-        byte[] m = new byte[w * h];
-        for (int i = 0; i < m.length; i++) m[i] = (byte) ((lab[i] == 2 || (px[i] >>> 24) < 30) ? 0 : (lab[i] == 1 || p[i] > 0.5f ? 1 : 0));
-        // nur was mit dem Vogel-Strich verbunden ist
-        byte[] keep = new byte[w * h];
-        int[] q = new int[w * h]; int qh = 0, qt = 0;
-        for (int i = 0; i < m.length; i++) if (lab[i] == 1 && m[i] == 1) { keep[i] = 1; q[qt++] = i; }
-        while (qh < qt) {
-            int i = q[qh++], x = i % w, y = i / w;
-            if (x > 0 && m[i - 1] == 1 && keep[i - 1] == 0) { keep[i - 1] = 1; q[qt++] = i - 1; }
-            if (x + 1 < w && m[i + 1] == 1 && keep[i + 1] == 0) { keep[i + 1] = 1; q[qt++] = i + 1; }
-            if (y > 0 && m[i - w] == 1 && keep[i - w] == 0) { keep[i - w] = 1; q[qt++] = i - w; }
-            if (y + 1 < h && m[i + w] == 1 && keep[i + w] == 0) { keep[i + w] = 1; q[qt++] = i + w; }
-        }
-        // Loecher im Vogel fuellen: Hintergrund, der nicht den Rand oder einen roten Strich erreicht
-        byte[] aussen = new byte[w * h];
-        qh = 0; qt = 0;
-        for (int i = 0; i < m.length; i++) {
-            int x = i % w, y = i / w;
-            if (keep[i] == 0 && (lab[i] == 2 || x == 0 || y == 0 || x == w - 1 || y == h - 1)) { aussen[i] = 1; q[qt++] = i; }
-        }
-        while (qh < qt) {
-            int i = q[qh++], x = i % w, y = i / w;
-            if (x > 0 && keep[i - 1] == 0 && aussen[i - 1] == 0) { aussen[i - 1] = 1; q[qt++] = i - 1; }
-            if (x + 1 < w && keep[i + 1] == 0 && aussen[i + 1] == 0) { aussen[i + 1] = 1; q[qt++] = i + 1; }
-            if (y > 0 && keep[i - w] == 0 && aussen[i - w] == 0) { aussen[i - w] = 1; q[qt++] = i - w; }
-            if (y + 1 < h && keep[i + w] == 0 && aussen[i + w] == 0) { aussen[i + w] = 1; q[qt++] = i + w; }
-        }
-        float[] mk = new float[w * h];
-        for (int i = 0; i < mk.length; i++) mk[i] = (keep[i] == 1 || (aussen[i] == 0 && (px[i] >>> 24) >= 30)) ? 1f : 0f;
-        for (int pass = 0; pass < 2; pass++) {
-            float[] t2 = new float[w * h];
-            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-                float s = 0; int n = 0;
-                for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
-                    int xx = x + dx, yy = y + dy;
-                    if (xx >= 0 && yy >= 0 && xx < w && yy < h) { s += mk[yy * w + xx]; n++; }
-                }
-                t2[y * w + x] = s / n;
-            }
-            mk = t2;
+            c[i] = gruen ? g : -10f;
+            if (r > -1e8f) c[i] = Math.min(c[i], -r);
         }
         int[] o = new int[W * H];
-        src.getPixels(o, 0, W, 0, 0, W, H);
+        samOrig.getPixels(o, 0, W, 0, 0, W, H);
         for (int y = 0; y < H; y++) {
-            float fy = Math.min(h - 1f, y * (h - 1f) / Math.max(1, H - 1)), y0 = (int) fy, ty = fy - y0;
-            int y1 = (int) Math.min(h - 1, y0 + 1);
+            float fy = Math.max(0f, Math.min(M - 1f, (y + 0.5f) * M / H - 0.5f));
+            int y0 = (int) fy, y1 = Math.min(M - 1, y0 + 1);
+            float ty = fy - y0;
             for (int x = 0; x < W; x++) {
-                float fx = Math.min(w - 1f, x * (w - 1f) / Math.max(1, W - 1)), x0 = (int) fx, tx = fx - x0;
-                int x1 = (int) Math.min(w - 1, x0 + 1);
-                float v = (1 - ty) * ((1 - tx) * mk[(int) y0 * w + (int) x0] + tx * mk[(int) y0 * w + x1])
-                        + ty * ((1 - tx) * mk[y1 * w + (int) x0] + tx * mk[y1 * w + x1]);
-                float al = Math.max(0f, Math.min(1f, (v - 0.5f) * 3f + 0.5f));
-                int pxl = o[y * W + x];
-                o[y * W + x] = (((int) ((pxl >>> 24) * al)) << 24) | (pxl & 0xFFFFFF);
+                float fx = Math.max(0f, Math.min(M - 1f, (x + 0.5f) * M / W - 0.5f));
+                int x0 = (int) fx, x1 = Math.min(M - 1, x0 + 1);
+                float tx = fx - x0;
+                float v = (1 - ty) * ((1 - tx) * c[y0 * M + x0] + tx * c[y0 * M + x1]) + ty * ((1 - tx) * c[y1 * M + x0] + tx * c[y1 * M + x1]);
+                float al = Math.max(0f, Math.min(1f, v * 0.5f + 0.5f));
+                int p = o[y * W + x];
+                o[y * W + x] = (((int) ((p >>> 24) * al)) << 24) | (p & 0xFFFFFF);
             }
         }
         return Bitmap.createBitmap(o, W, H, Bitmap.Config.ARGB_8888);
     }
 
-    private static float sq(float v) { return v * v; }
+    private void samVorschau() {
+        if (samTeil == null || samOrig == null || !teile.contains(samTeil)) return;
+        samTeil.orig = markPunkte.isEmpty() ? samOrig : samErgebnis();
+        samTeil.anzeige = anzeigeVon(samTeil);
+        invalidate();
+    }
+
+    /** Letzten Tipp zuruecknehmen. */
+    boolean samZurueck() {
+        if (markPunkte.isEmpty()) return false;
+        markPunkte.remove(markPunkte.size() - 1);
+        samMasken.remove(samMasken.size() - 1);
+        samVorschau();
+        return true;
+    }
+
+    /** Uebernimmt das Ergebnis (zugeschnitten und gross), Rueckgaengig bleibt moeglich. */
+    boolean samFertig() {
+        if (samTeil == null || samOrig == null || markPunkte.isEmpty() || !teile.contains(samTeil)) return false;
+        Bitmap fertig = samErgebnis();
+        Teil t = samTeil;
+        t.orig = samOrig;
+        samOrig = null; samTeil = null;
+        markPunkte.clear(); samMasken.clear(); samM = null;
+        sel = teile.indexOf(t);
+        aktivErsetzen(fertig);
+        return true;
+    }
 
     // ---- Radierer
     private final ArrayList<Object[]> radStapel = new ArrayList<>();
@@ -817,10 +758,11 @@ public class DesignView extends View {
         if (markieren) {
             Teil t0 = aktiv();
             if (t0 == null) return false;
-            if (e.getPointerCount() >= 2) return true;
             int ma = e.getActionMasked();
-            if (ma == MotionEvent.ACTION_DOWN || ma == MotionEvent.ACTION_MOVE) markPunkt(t0, e.getX(), e.getY(), ma == MotionEvent.ACTION_DOWN);
-            invalidate();
+            if (e.getPointerCount() >= 2) { mtap = false; return true; }
+            if (ma == MotionEvent.ACTION_DOWN) { mtap = true; mx = e.getX(); my = e.getY(); }
+            else if (ma == MotionEvent.ACTION_MOVE) { if (Math.hypot(e.getX() - mx, e.getY() - my) > Ui.dp(14)) mtap = false; }
+            else if (ma == MotionEvent.ACTION_UP && mtap) { mtap = false; samTipp(t0, e.getX(), e.getY()); }
             return true;
         }
         if (radieren) {
