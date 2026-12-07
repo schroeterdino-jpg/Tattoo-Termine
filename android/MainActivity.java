@@ -1387,8 +1387,38 @@ public class MainActivity extends Activity {
         rpz.addView(tv(this, "PINSEL", 11, GR, true));
         rpz.addView(rpin, new LinearLayout.LayoutParams(0, -2, 1f));
         rpz.addView(rz, new LinearLayout.LayoutParams(-2, -2));
-        final Runnable radAus = () -> { dv.radieren = false; schalter(rad, false); rpz.setVisibility(View.GONE); };
+        final TextView fsm = knopf(this, "Freistellen (Markieren)", PN, LN, EM2, 13);
+        final TextView zh = knopf(this, "Teil zurückholen", PN, LN, EM2, 13);
+        final LinearLayout mkz = new LinearLayout(this);
+        mkz.setOrientation(LinearLayout.VERTICAL);
+        mkz.setVisibility(View.GONE);
+        final int[] mfarbe = {0};
+        final TextView mlos = knopf(this, "Los", EM, 0, TX, 14);
+        final TextView mab = knopf(this, "Abbrechen", PN, LN, TX, 14);
+        mkz.addView(segment(new String[]{"Grün: behalten", "Rot: weg"}, mfarbe, () -> dv.markFarbe = mfarbe[0] == 0 ? 1 : 0), new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout mz = new LinearLayout(this);
+        mz.addView(mlos, weight(1f, -2, 3)); mz.addView(mab, weight(1f, -2, 3));
+        mkz.addView(mz, lp(-1, -2, 0, 6, 0, 0));
+        final Runnable markAus = () -> { dv.markieren = false; dv.markierenLeeren(); schalter(fsm, false); mkz.setVisibility(View.GONE); };
+        fsm.setOnClickListener(v -> {
+            if (dv.markieren) { markAus.run(); hinweis.setText("ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN"); return; }
+            dv.radieren = false; schalter(rad, false); rpz.setVisibility(View.GONE);
+            dv.verformen = false; dv.skizzieren = false; dv.schneidenAbbruch();
+            schalter(verf, false); schalter(skizze, false); schalter(sch, false); stifte.setVisibility(View.GONE);
+            dv.markieren = true; dv.markFarbe = 1; mfarbe[0] = 0;
+            schalter(fsm, true); mkz.setVisibility(View.VISIBLE);
+            hinweis.setText("GRÜN AUF DEN VOGEL MALEN · DANN ROT AUF DEN HINTERGRUND · DANN „LOS“");
+            dv.invalidate();
+        });
+        mab.setOnClickListener(v -> { markAus.run(); hinweis.setText("ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN"); });
+        mlos.setOnClickListener(v -> {
+            mlos.setText("RECHNE …");
+            dv.markierenAnwenden(() -> { mlos.setText("LOS"); }, text -> hinweis.setText(text));
+        });
+        zh.setOnClickListener(v -> { if (!dv.teilZurueckholen()) toast("Nichts zum Zurückholen"); else hinweis.setText("TEIL ZURÜCKGEHOLT"); });
+        final Runnable radAus = () -> { dv.radieren = false; schalter(rad, false); rpz.setVisibility(View.GONE); markAus.run(); };
         rad.setOnClickListener(v -> {
+            markAus.run();
             if (dv.radieren) { radAus.run(); hinweis.setText("ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN"); return; }
             dv.radieren = true; dv.verformen = false; dv.skizzieren = false; dv.schneidenAbbruch();
             schalter(rad, true); schalter(verf, false); schalter(skizze, false); schalter(sch, false);
@@ -1464,10 +1494,12 @@ public class MainActivity extends Activity {
         LinearLayout sz3 = new LinearLayout(this);
         if (!ohneMotiv) { sz3.addView(rad, weight(1f, -2, 3)); sz3.addView(swb, weight(1f, -2, 3)); }
         LinearLayout sz4 = new LinearLayout(this);
-        if (!ohneMotiv) sz4.addView(fst, weight(1f, -2, 3));
+        if (!ohneMotiv) { sz4.addView(fst, weight(1f, -2, 3)); sz4.addView(fsm, weight(1.2f, -2, 3)); }
+        LinearLayout sz5 = new LinearLayout(this);
+        if (!ohneMotiv) sz5.addView(zh, weight(1f, -2, 3));
         if (!ohneMotiv) reg.addView(sz, lp(-1, -2, 0, 10, 0, 0));
         reg.addView(sz2, lp(-1, -2, 0, ohneMotiv ? 10 : 8, 0, 0));
-        if (!ohneMotiv) { reg.addView(sz3, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz4, lp(-1, -2, 0, 8, 0, 0)); reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0)); }
+        if (!ohneMotiv) { reg.addView(sz3, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz4, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz5, lp(-1, -2, 0, 8, 0, 0)); reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0)); reg.addView(mkz, lp(-1, -2, 0, 6, 0, 0)); }
 
         // Stift: Farben, Zurueck, Loeschen
         int[] farben = {0xFF111111, 0xFFFFFFFF, EM};
