@@ -46,6 +46,8 @@ public class DesignView extends View {
 
     Bitmap arm;
     boolean radieren = false;
+    boolean markieren = false;
+    int markFarbe = 1;
     float pinsel = 16;
     boolean weissWeg = true, skizzieren = false, verformen = false, schneiden = false;
     Rueck rueck;
@@ -114,6 +116,200 @@ public class DesignView extends View {
         invalidate();
         return t.sw;
     }
+
+    // ---- Freistellen durch Markieren (gruen = behalten, rot = weg)
+    private final ArrayList<float[]> markPunkte = new ArrayList<>();
+
+    void markierenLeeren() { markPunkte.clear(); invalidate(); }
+
+    private void markPunkt(Teil t, float x, float y, boolean neu) {
+        Matrix inv = new Matrix();
+        if (!t.matrix().invert(inv)) return;
+        float[] q = {x, y};
+        inv.mapPoints(q);
+        float r = Ui.dp(10) / t.sc;
+        if (!neu && !markPunkte.isEmpty()) {
+            float[] l = markPunkte.get(markPunkte.size() - 1);
+            if (Math.hypot(q[0] - l[0], q[1] - l[1]) < r * 0.5f && l[3] == markFarbe) return;
+        }
+        markPunkte.add(new float[]{q[0], q[1], r, markFarbe});
+    }
+
+    /** Rechnet im Hintergrund die Freistellung aus den Markierungen und setzt sie ein. */
+    void markierenAnwenden(final Runnable fertig, final Rueck meldung) {
+        final Teil t = aktiv();
+        if (t == null) { fertig.run(); return; }
+        final Bitmap src = t.orig.copy(Bitmap.Config.ARGB_8888, true);
+        final ArrayList<float[]> pts = new ArrayList<>();
+        for (float[] q : markPunkte) pts.add(new float[]{q[0] + src.getWidth() / 2f, q[1] + src.getHeight() / 2f, q[2], q[3]});
+        new Thread(() -> {
+            Bitmap res = null;
+            try { res = freistellenMarkiert(src, pts); } catch (Throwable ignored) { }
+            final Bitmap r = res;
+            post(() -> {
+                if (r == null) meldung.los("ES FEHLEN GRÜNE UND ROTE STRICHE · BEIDE FARBEN MALEN");
+                else {
+                    aktivErsetzen(r);
+                    markPunkte.clear();
+                    meldung.los("FREIGESTELLT · MIT „STRICH ZURÜCK“ RÜCKGÄNGIG · MIT DEM RADIERER NACHARBEITEN");
+                }
+                fertig.run();
+            });
+        }).start();
+    }
+
+    private static float[][] kmeans(float[][] s, int k) {
+        k = Math.min(k, s.length);
+        float[][] c = new float[k][3];
+        for (int i = 0; i < k; i++) c[i] = s[(int) ((long) i * s.length / k)].clone();
+        int[] z = new int[s.length];
+        for (int it = 0; it < 8; it++) {
+            for (int i = 0; i < s.length; i++) {
+                float best = Float.MAX_VALUE;
+                for (int j = 0; j < k; j++) {
+                    float dr = s[i][0] - c[j][0], dg = s[i][1] - c[j][1], db = s[i][2] - c[j][2];
+                    float dd = dr * dr + dg * dg + db * db;
+                    if (dd < best) { best = dd; z[i] = j; }
+                }
+            }
+            float[][] sum = new float[k][3]; int[] n = new int[k];
+            for (int i = 0; i < s.length; i++) { for (int a = 0; a < 3; a++) sum[z[i]][a] += s[i][a]; n[z[i]]++; }
+            for (int j = 0; j < k; j++) if (n[j] > 0) for (int a = 0; a < 3; a++) c[j][a] = sum[j][a] / n[j];
+        }
+        return c;
+    }
+
+    private static float abstandZu(float[][] c, float r, float g, float b) {
+        float best = Float.MAX_VALUE;
+        for (float[] m : c) {
+            float dr = r - m[0], dg = g - m[1], db = b - m[2];
+            best = Math.min(best, dr * dr + dg * dg + db * db);
+        }
+        return best;
+    }
+
+    static Bitmap freistellenMarkiert(Bitmap src, ArrayList<float[]> pts) {
+        int W = src.getWidth(), H = src.getHeight();
+        float f = Math.min(1f, 480f / Math.max(W, H));
+        int w = Math.max(8, Math.round(W * f)), h = Math.max(8, Math.round(H * f));
+        Bitmap sm = Bitmap.createScaledBitmap(src, w, h, true);
+        int[] px = new int[w * h];
+        sm.getPixels(px, 0, w, 0, 0, w, h);
+        byte[] lab = new byte[w * h]; // 0 offen, 1 Vogel, 2 Hintergrund
+        for (float[] q : pts) {
+            float cx = q[0] * f, cy = q[1] * f, rr = Math.max(1.5f, q[2] * f);
+            for (int y = Math.max(0, (int) (cy - rr)); y <= Math.min(h - 1, (int) (cy + rr)); y++)
+                for (int x = Math.max(0, (int) (cx - rr)); x <= Math.min(w - 1, (int) (cx + rr)); x++)
+                    if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= rr * rr) lab[y * w + x] = (byte) (q[3] > 0.5f ? 1 : 2);
+        }
+        int nf = 0, nb = 0;
+        for (int i = 0; i < lab.length; i++) {
+            if (lab[i] == 0 && (px[i] >>> 24) < 30) lab[i] = 2;
+            if (lab[i] == 1) nf++; else if (lab[i] == 2) nb++;
+        }
+        if (nf < 5) return null;
+        boolean hatRot = false;
+        for (float[] q : pts) if (q[3] < 0.5f) hatRot = true;
+        if (!hatRot && nb < 20) return null;
+        float[] cr = new float[w * h], cg = new float[w * h], cb = new float[w * h];
+        for (int i = 0; i < px.length; i++) { cr[i] = (px[i] >> 16) & 255; cg[i] = (px[i] >> 8) & 255; cb[i] = px[i] & 255; }
+        ArrayList<float[]> sf = new ArrayList<>(), sb = new ArrayList<>();
+        int stF = Math.max(1, nf / 3000), stB = Math.max(1, nb / 3000), cF = 0, cB = 0;
+        for (int i = 0; i < lab.length; i++) {
+            if (lab[i] == 1 && (cF++ % stF) == 0) sf.add(new float[]{cr[i], cg[i], cb[i]});
+            else if (lab[i] == 2 && (px[i] >>> 24) >= 30 && (cB++ % stB) == 0) sb.add(new float[]{cr[i], cg[i], cb[i]});
+        }
+        if (sb.isEmpty()) return null;
+        float[][] mf = kmeans(sf.toArray(new float[0][]), 5), mb = kmeans(sb.toArray(new float[0][]), 5);
+        float[] pf = new float[w * h], p = new float[w * h];
+        for (int i = 0; i < p.length; i++) {
+            float dF = abstandZu(mf, cr[i], cg[i], cb[i]), dB = abstandZu(mb, cr[i], cg[i], cb[i]);
+            pf[i] = (dB + 1f) / (dF + dB + 2f);
+            p[i] = lab[i] == 1 ? 1f : lab[i] == 2 ? 0f : pf[i];
+        }
+        // Kantengewichte
+        float[] wr = new float[w * h], wd = new float[w * h];
+        double sum = 0; int cnt = 0;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int i = y * w + x;
+            if (x + 1 < w) { float dd = sq(cr[i] - cr[i + 1]) + sq(cg[i] - cg[i + 1]) + sq(cb[i] - cb[i + 1]); wr[i] = dd; sum += dd; cnt++; }
+            if (y + 1 < h) { float dd = sq(cr[i] - cr[i + w]) + sq(cg[i] - cg[i + w]) + sq(cb[i] - cb[i + w]); wd[i] = dd; sum += dd; cnt++; }
+        }
+        float sig2 = (float) Math.max(50.0, sum / Math.max(1, cnt));
+        for (int i = 0; i < wr.length; i++) { wr[i] = (float) Math.exp(-wr[i] / (2 * sig2)) + 0.01f; wd[i] = (float) Math.exp(-wd[i] / (2 * sig2)) + 0.01f; }
+        final float lam = 0.9f;
+        for (int it = 0; it < 120; it++) {
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+                int i = y * w + x;
+                if (lab[i] != 0) continue;
+                float s = 0, ws = 0;
+                if (x > 0) { s += wr[i - 1] * p[i - 1]; ws += wr[i - 1]; }
+                if (x + 1 < w) { s += wr[i] * p[i + 1]; ws += wr[i]; }
+                if (y > 0) { s += wd[i - w] * p[i - w]; ws += wd[i - w]; }
+                if (y + 1 < h) { s += wd[i] * p[i + w]; ws += wd[i]; }
+                p[i] = (1 - lam) * pf[i] + lam * (ws > 0 ? s / ws : pf[i]);
+            }
+        }
+        byte[] m = new byte[w * h];
+        for (int i = 0; i < m.length; i++) m[i] = (byte) ((lab[i] == 2 || (px[i] >>> 24) < 30) ? 0 : (lab[i] == 1 || p[i] > 0.5f ? 1 : 0));
+        // nur was mit dem Vogel-Strich verbunden ist
+        byte[] keep = new byte[w * h];
+        int[] q = new int[w * h]; int qh = 0, qt = 0;
+        for (int i = 0; i < m.length; i++) if (lab[i] == 1 && m[i] == 1) { keep[i] = 1; q[qt++] = i; }
+        while (qh < qt) {
+            int i = q[qh++], x = i % w, y = i / w;
+            if (x > 0 && m[i - 1] == 1 && keep[i - 1] == 0) { keep[i - 1] = 1; q[qt++] = i - 1; }
+            if (x + 1 < w && m[i + 1] == 1 && keep[i + 1] == 0) { keep[i + 1] = 1; q[qt++] = i + 1; }
+            if (y > 0 && m[i - w] == 1 && keep[i - w] == 0) { keep[i - w] = 1; q[qt++] = i - w; }
+            if (y + 1 < h && m[i + w] == 1 && keep[i + w] == 0) { keep[i + w] = 1; q[qt++] = i + w; }
+        }
+        // Loecher im Vogel fuellen: Hintergrund, der nicht den Rand oder einen roten Strich erreicht
+        byte[] aussen = new byte[w * h];
+        qh = 0; qt = 0;
+        for (int i = 0; i < m.length; i++) {
+            int x = i % w, y = i / w;
+            if (keep[i] == 0 && (lab[i] == 2 || x == 0 || y == 0 || x == w - 1 || y == h - 1)) { aussen[i] = 1; q[qt++] = i; }
+        }
+        while (qh < qt) {
+            int i = q[qh++], x = i % w, y = i / w;
+            if (x > 0 && keep[i - 1] == 0 && aussen[i - 1] == 0) { aussen[i - 1] = 1; q[qt++] = i - 1; }
+            if (x + 1 < w && keep[i + 1] == 0 && aussen[i + 1] == 0) { aussen[i + 1] = 1; q[qt++] = i + 1; }
+            if (y > 0 && keep[i - w] == 0 && aussen[i - w] == 0) { aussen[i - w] = 1; q[qt++] = i - w; }
+            if (y + 1 < h && keep[i + w] == 0 && aussen[i + w] == 0) { aussen[i + w] = 1; q[qt++] = i + w; }
+        }
+        float[] mk = new float[w * h];
+        for (int i = 0; i < mk.length; i++) mk[i] = (keep[i] == 1 || (aussen[i] == 0 && (px[i] >>> 24) >= 30)) ? 1f : 0f;
+        for (int pass = 0; pass < 2; pass++) {
+            float[] t2 = new float[w * h];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+                float s = 0; int n = 0;
+                for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+                    int xx = x + dx, yy = y + dy;
+                    if (xx >= 0 && yy >= 0 && xx < w && yy < h) { s += mk[yy * w + xx]; n++; }
+                }
+                t2[y * w + x] = s / n;
+            }
+            mk = t2;
+        }
+        int[] o = new int[W * H];
+        src.getPixels(o, 0, W, 0, 0, W, H);
+        for (int y = 0; y < H; y++) {
+            float fy = Math.min(h - 1f, y * (h - 1f) / Math.max(1, H - 1)), y0 = (int) fy, ty = fy - y0;
+            int y1 = (int) Math.min(h - 1, y0 + 1);
+            for (int x = 0; x < W; x++) {
+                float fx = Math.min(w - 1f, x * (w - 1f) / Math.max(1, W - 1)), x0 = (int) fx, tx = fx - x0;
+                int x1 = (int) Math.min(w - 1, x0 + 1);
+                float v = (1 - ty) * ((1 - tx) * mk[(int) y0 * w + (int) x0] + tx * mk[(int) y0 * w + x1])
+                        + ty * ((1 - tx) * mk[y1 * w + (int) x0] + tx * mk[y1 * w + x1]);
+                float al = Math.max(0f, Math.min(1f, (v - 0.5f) * 3f + 0.5f));
+                int pxl = o[y * W + x];
+                o[y * W + x] = (((int) ((pxl >>> 24) * al)) << 24) | (pxl & 0xFFFFFF);
+            }
+        }
+        return Bitmap.createBitmap(o, W, H, Bitmap.Config.ARGB_8888);
+    }
+
+    private static float sq(float v) { return v * v; }
 
     // ---- Radierer
     private final ArrayList<Object[]> radStapel = new ArrayList<>();
@@ -201,6 +397,7 @@ public class DesignView extends View {
     void setzen(Bitmap arm, Bitmap motiv) {
         this.arm = arm;
         teile.clear();
+        geloescht.clear();
         sel = 0;
         if (motiv != null) {
             Teil t = new Teil();
@@ -365,6 +562,17 @@ public class DesignView extends View {
             }
             c.restore();
         }
+        if (griffe && markieren && aktiv() != null && !markPunkte.isEmpty()) {
+            Teil mt = aktiv();
+            Paint mp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            c.save();
+            c.translate(mt.cx, mt.cy); c.rotate(mt.rot); c.scale(mt.sc, mt.sc);
+            for (float[] q : markPunkte) {
+                mp.setColor(q[3] > 0.5f ? 0xAA3CDC8C : 0xAAFF4A3C);
+                c.drawCircle(q[0], q[1], q[2], mp);
+            }
+            c.restore();
+        }
         if (griffe && schneiden && schnitt != null && schnitt.size() > 1) {
             Path p = new Path();
             p.moveTo(schnitt.get(0)[0], schnitt.get(0)[1]);
@@ -490,8 +698,22 @@ public class DesignView extends View {
     }
 
     /** Loescht das gewaehlte Teil (nur wenn mehr als eines da ist). */
+    private final ArrayList<Object[]> geloescht = new ArrayList<>();
+
+    /** Holt das zuletzt geloeschte Teil zurueck. */
+    boolean teilZurueckholen() {
+        if (geloescht.isEmpty()) return false;
+        Object[] o = geloescht.remove(geloescht.size() - 1);
+        int i = Math.min((Integer) o[1], teile.size());
+        teile.add(i, (Teil) o[0]);
+        sel = i;
+        invalidate();
+        return true;
+    }
+
     boolean teilLoeschen() {
         if (teile.size() < 2) return false;
+        geloescht.add(new Object[]{teile.get(sel), sel});
         teile.remove(sel);
         sel = Math.max(0, sel - 1);
         invalidate();
@@ -574,6 +796,15 @@ public class DesignView extends View {
                     break;
                 default: aktuell = null;
             }
+            invalidate();
+            return true;
+        }
+        if (markieren) {
+            Teil t0 = aktiv();
+            if (t0 == null) return false;
+            if (e.getPointerCount() >= 2) return true;
+            int ma = e.getActionMasked();
+            if (ma == MotionEvent.ACTION_DOWN || ma == MotionEvent.ACTION_MOVE) markPunkt(t0, e.getX(), e.getY(), ma == MotionEvent.ACTION_DOWN);
             invalidate();
             return true;
         }
