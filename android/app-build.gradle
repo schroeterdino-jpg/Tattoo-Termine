@@ -42,8 +42,6 @@ dependencies {
     }
     // Nur fuer das sichere Teilen und Aufnehmen von Fotos (FileProvider)
     implementation 'androidx.core:core:1.12.0'
-    // KI-Freistellung (Hauptmotiv ausschneiden), laeuft auf dem Handy
-    implementation 'com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1'
-    // Freistellen (besser): ormbg-Modell, laeuft mit LiteRT auf dem Handy
+    // Freistellen durch Antippen (SAM 2.1 Tiny), laeuft mit LiteRT auf dem Handy
     implementation 'com.google.ai.edge.litert:litert:1.4.0'
 }

@@ -1369,8 +1369,6 @@ public class MainActivity extends Activity {
         final TextView plus = knopf(this, "+ Motiv", PN, LN, TX, 13);
         final TextView rad = knopf(this, "Radieren", PN, LN, TX, 13);
         final TextView swb = knopf(this, "Schwarz-Weiß", PN, LN, TX, 13);
-        final TextView fst = knopf(this, "Freistellen (KI)", PN, LN, EM2, 13);
-        fst.setOnClickListener(v -> freistellen(dv, fst, hinweis));
         final TextView rz = knopf(this, "Strich zurück", PN, LN, GR, 13);
         final LinearLayout rpz = new LinearLayout(this);
         rpz.setGravity(Gravity.CENTER_VERTICAL);
@@ -1387,35 +1385,58 @@ public class MainActivity extends Activity {
         rpz.addView(tv(this, "PINSEL", 11, GR, true));
         rpz.addView(rpin, new LinearLayout.LayoutParams(0, -2, 1f));
         rpz.addView(rz, new LinearLayout.LayoutParams(-2, -2));
-        final TextView fsm = knopf(this, "Freistellen (Markieren)", PN, LN, EM2, 13);
+        final TextView fsm = knopf(this, "Freistellen (Antippen)", PN, LN, EM2, 13);
         final TextView zh = knopf(this, "Teil zurückholen", PN, LN, EM2, 13);
-        final TextView fbs = knopf(this, "Freistellen (besser)", PN, LN, EM2, 13);
-        fbs.setOnClickListener(v -> freistellenBesser(dv, fbs, hinweis));
         final LinearLayout mkz = new LinearLayout(this);
         mkz.setOrientation(LinearLayout.VERTICAL);
         mkz.setVisibility(View.GONE);
         final int[] mfarbe = {0};
-        final TextView mlos = knopf(this, "Los", EM, 0, TX, 14);
+        final int[] mgroesse = {1};
+        final TextView mlos = knopf(this, "Fertig", EM, 0, TX, 14);
+        final TextView mzu = knopf(this, "Tipp zurück", PN, LN, TX, 14);
         final TextView mab = knopf(this, "Abbrechen", PN, LN, TX, 14);
-        mkz.addView(segment(new String[]{"Grün: behalten", "Rot: weg"}, mfarbe, () -> dv.markFarbe = mfarbe[0] == 0 ? 1 : 0), new LinearLayout.LayoutParams(-1, -2));
+        mkz.addView(segment(new String[]{"Behalten", "Weg"}, mfarbe, () -> dv.markFarbe = mfarbe[0] == 0 ? 1 : 0), new LinearLayout.LayoutParams(-1, -2));
+        mkz.addView(segment(new String[]{"Klein", "Mittel", "Groß"}, mgroesse, () -> dv.samVariante(mgroesse[0])), lp(-1, -2, 0, 6, 0, 0));
         LinearLayout mz = new LinearLayout(this);
-        mz.addView(mlos, weight(1f, -2, 3)); mz.addView(mab, weight(1f, -2, 3));
+        mz.addView(mlos, weight(1f, -2, 3)); mz.addView(mzu, weight(1f, -2, 3)); mz.addView(mab, weight(1f, -2, 3));
         mkz.addView(mz, lp(-1, -2, 0, 6, 0, 0));
         final Runnable markAus = () -> { dv.markieren = false; dv.markierenLeeren(); schalter(fsm, false); mkz.setVisibility(View.GONE); };
         fsm.setOnClickListener(v -> {
             if (dv.markieren) { markAus.run(); hinweis.setText("ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN"); return; }
+            if (dv.aktivBild() == null) { toast("Erst ein Motiv wählen"); return; }
+            if (!Sam.da(this)) {
+                dialog().setTitle("Einmaliger Download")
+                        .setMessage("Für das Freistellen lädt die App einmalig ein Modell (ca. 97 MB). Am besten im WLAN. Danach geht es ohne Internet.")
+                        .setPositiveButton("Laden", (d, wq) -> {
+                            fsm.setText("LADE 0 %");
+                            new Thread(() -> {
+                                try {
+                                    Sam.laden(this, pr -> runOnUiThread(() -> fsm.setText("LADE " + pr + " %")));
+                                    runOnUiThread(() -> { fsm.setText("FREISTELLEN (ANTIPPEN)"); toast("Geladen. Jetzt nochmal auf Freistellen tippen."); });
+                                } catch (Throwable t) {
+                                    runOnUiThread(() -> { fsm.setText("FREISTELLEN (ANTIPPEN)"); toast("Download ging nicht. Internet an? Nochmal versuchen."); });
+                                }
+                            }).start();
+                        })
+                        .setNegativeButton("Abbrechen", null).show();
+                return;
+            }
             dv.radieren = false; schalter(rad, false); rpz.setVisibility(View.GONE);
             dv.verformen = false; dv.skizzieren = false; dv.schneidenAbbruch();
             schalter(verf, false); schalter(skizze, false); schalter(sch, false); stifte.setVisibility(View.GONE);
-            dv.markieren = true; dv.markFarbe = 1; mfarbe[0] = 0;
+            dv.markieren = true; dv.markFarbe = 1; mfarbe[0] = 0; mgroesse[0] = 1;
             schalter(fsm, true); mkz.setVisibility(View.VISIBLE);
-            hinweis.setText("GRÜN AUF DEN VOGEL MALEN · DANN ROT AUF DEN HINTERGRUND · DANN „LOS“");
+            hinweis.setText("ANALYSIERE DAS BILD … EIN PAAR SEKUNDEN");
+            dv.samStart(text -> hinweis.setText(text), () -> { });
             dv.invalidate();
         });
         mab.setOnClickListener(v -> { markAus.run(); hinweis.setText("ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN"); });
+        mzu.setOnClickListener(v -> { if (!dv.samZurueck()) toast("Noch nichts angetippt"); });
         mlos.setOnClickListener(v -> {
-            mlos.setText("RECHNE …");
-            dv.markierenAnwenden(() -> { mlos.setText("LOS"); }, text -> hinweis.setText(text));
+            if (dv.samFertig()) {
+                dv.markieren = false; schalter(fsm, false); mkz.setVisibility(View.GONE);
+                hinweis.setText("FREIGESTELLT · RÜCKGÄNGIG: RADIEREN, DANN „STRICH ZURÜCK“");
+            } else toast("Erst auf den Vogel tippen");
         });
         zh.setOnClickListener(v -> { if (!dv.teilZurueckholen()) toast("Nichts zum Zurückholen"); else hinweis.setText("TEIL ZURÜCKGEHOLT"); });
         final Runnable radAus = () -> { dv.radieren = false; schalter(rad, false); rpz.setVisibility(View.GONE); markAus.run(); };
@@ -1496,12 +1517,10 @@ public class MainActivity extends Activity {
         LinearLayout sz3 = new LinearLayout(this);
         if (!ohneMotiv) { sz3.addView(rad, weight(1f, -2, 3)); sz3.addView(swb, weight(1f, -2, 3)); }
         LinearLayout sz4 = new LinearLayout(this);
-        if (!ohneMotiv) { sz4.addView(fst, weight(1f, -2, 3)); sz4.addView(fsm, weight(1.2f, -2, 3)); }
-        LinearLayout sz5 = new LinearLayout(this);
-        if (!ohneMotiv) { sz5.addView(fbs, weight(1.2f, -2, 3)); sz5.addView(zh, weight(1f, -2, 3)); }
+        if (!ohneMotiv) { sz4.addView(fsm, weight(1.2f, -2, 3)); sz4.addView(zh, weight(1f, -2, 3)); }
         if (!ohneMotiv) reg.addView(sz, lp(-1, -2, 0, 10, 0, 0));
         reg.addView(sz2, lp(-1, -2, 0, ohneMotiv ? 10 : 8, 0, 0));
-        if (!ohneMotiv) { reg.addView(sz3, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz4, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz5, lp(-1, -2, 0, 8, 0, 0)); reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0)); reg.addView(mkz, lp(-1, -2, 0, 6, 0, 0)); }
+        if (!ohneMotiv) { reg.addView(sz3, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz4, lp(-1, -2, 0, 8, 0, 0)); reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0)); reg.addView(mkz, lp(-1, -2, 0, 6, 0, 0)); }
 
         // Stift: Farben, Zurueck, Loeschen
         int[] farben = {0xFF111111, 0xFFFFFFFF, EM};
@@ -1559,84 +1578,6 @@ public class MainActivity extends Activity {
         c.drawColor(0xFF2A2321);
         c.drawBitmap(b, 0, 0, null);
         return o;
-    }
-
-    /** KI-Freistellung (Google ML Kit, laeuft auf dem Handy): behaelt das Hauptmotiv des gewaehlten Teils. */
-    void freistellen(final DesignView dv, final TextView knopf, final TextView hinweis) {
-        final Bitmap b = dv.aktivBild();
-        if (b == null) { toast("Erst ein Motiv wählen"); return; }
-        knopf.setText("SUCHE MOTIV …");
-        hinweis.setText("KI SUCHT DAS HAUPTMOTIV · BEIM ERSTEN MAL KURZER DOWNLOAD");
-        final Runnable fertig = () -> knopf.setText("FREISTELLEN (KI)");
-        try {
-            final com.google.mlkit.vision.segmentation.subject.SubjectSegmenter seg =
-                    com.google.mlkit.vision.segmentation.subject.SubjectSegmentation.getClient(
-                            new com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions.Builder().enableForegroundBitmap().build());
-            seg.process(com.google.mlkit.vision.common.InputImage.fromBitmap(b, 0))
-                    .addOnSuccessListener(res -> {
-                        Bitmap fg = res.getForegroundBitmap();
-                        fertig.run();
-                        if (fg == null) { seg.close(); toast("Kein Motiv gefunden"); return; }
-                        try { dv.aktivErsetzen(fg); } catch (Throwable t2) { toast("Freistellen ging nicht"); }
-                        seg.close();
-                        hinweis.setText("FREIGESTELLT · MIT „STRICH ZURÜCK“ RÜCKGÄNGIG · MIT DEM RADIERER NACHARBEITEN");
-                    })
-                    .addOnFailureListener(err -> {
-                        fertig.run();
-                        seg.close();
-                        toast("Freistellen ging nicht. Internet an? Beim ersten Mal lädt Google das Modell.");
-                    });
-        } catch (Throwable t) {
-            fertig.run();
-            toast("Freistellen ging nicht");
-        }
-    }
-
-    /** Freistellen mit ormbg: schneidet das Motiv sauber aus, auch die Luecken zwischen Federn. Einmaliger Download. */
-    void freistellenBesser(final DesignView dv, final TextView knopf, final TextView hinweis) {
-        final Bitmap b = dv.aktivBild();
-        if (b == null) { toast("Erst ein Motiv wählen"); return; }
-        if (!Ormbg.da(this)) {
-            dialog().setTitle("Einmaliger Download")
-                    .setMessage("Für das bessere Freistellen lädt die App einmalig ein Modell (ca. 176 MB). Am besten im WLAN. Danach geht es ohne Internet.")
-                    .setPositiveButton("Laden", (d, w) -> ormbgLaden(dv, knopf, hinweis))
-                    .setNegativeButton("Abbrechen", null).show();
-            return;
-        }
-        ormbgLaufen(dv, knopf, hinweis, b);
-    }
-
-    void ormbgLaden(final DesignView dv, final TextView knopf, final TextView hinweis) {
-        knopf.setText("LADE 0 %");
-        new Thread(() -> {
-            try {
-                Ormbg.laden(this, p -> runOnUiThread(() -> knopf.setText("LADE " + p + " %")));
-                runOnUiThread(() -> {
-                    knopf.setText("FREISTELLEN (BESSER)");
-                    Bitmap b2 = dv.aktivBild();
-                    if (b2 != null) ormbgLaufen(dv, knopf, hinweis, b2);
-                });
-            } catch (Throwable t) {
-                runOnUiThread(() -> { knopf.setText("FREISTELLEN (BESSER)"); toast("Download ging nicht. Internet an? Nochmal versuchen."); });
-            }
-        }).start();
-    }
-
-    void ormbgLaufen(final DesignView dv, final TextView knopf, final TextView hinweis, final Bitmap b) {
-        knopf.setText("SCHNEIDE AUS …");
-        hinweis.setText("DAS DAUERT EIN PAAR SEKUNDEN");
-        new Thread(() -> {
-            try {
-                final Bitmap fg = Ormbg.freistellen(this, b);
-                runOnUiThread(() -> {
-                    knopf.setText("FREISTELLEN (BESSER)");
-                    try { dv.aktivErsetzen(fg); hinweis.setText("FREIGESTELLT · MIT „STRICH ZURÜCK“ RÜCKGÄNGIG · MIT DEM RADIERER NACHARBEITEN"); }
-                    catch (Throwable t2) { toast("Freistellen ging nicht"); }
-                });
-            } catch (Throwable t) {
-                runOnUiThread(() -> { knopf.setText("FREISTELLEN (BESSER)"); toast("Freistellen ging nicht: " + t.getClass().getSimpleName()); });
-            }
-        }).start();
     }
 
     void designSpeichern(final DesignView dv) { designAblegen(dv.rendern()); }
