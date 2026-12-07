@@ -479,7 +479,22 @@ public class DesignView extends View {
 
     void schneidenAbbruch() { schneiden = false; schnitt = null; invalidate(); }
 
-    @Override protected void onSizeChanged(int w, int h, int ow, int oh) { bereit = false; berechne(); }
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+        if (bereit && ow > 0 && oh > 0 && !teile.isEmpty()) {
+            // Groesse der Flaeche hat sich geaendert (z. B. Pinsel-Leiste): Lage und Zoom der Teile beibehalten
+            RectF alt = new RectF(bildR);
+            berechne();
+            float s = arm != null && alt.width() > 0 ? bildR.width() / alt.width() : 1f;
+            for (Teil t : teile) {
+                t.sc *= s;
+                t.cx = bildR.centerX() + (t.cx - alt.centerX()) * s;
+                t.cy = bildR.centerY() + (t.cy - alt.centerY()) * s;
+            }
+            invalidate();
+            return;
+        }
+        bereit = false; berechne();
+    }
 
     private void berechne() {
         int w = getWidth(), h = getHeight();
