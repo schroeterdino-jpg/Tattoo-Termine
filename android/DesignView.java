@@ -76,7 +76,7 @@ public class DesignView extends View {
         rand.setStyle(Paint.Style.STROKE); rand.setColor(0xFFFFFFFF); rand.setStrokeWidth(Ui.dp(2));
         rand.setPathEffect(new DashPathEffect(new float[]{Ui.dp(8), Ui.dp(6)}, 0));
         fuell.setColor(0xFFFFFFFF);
-        punkt.setColor(0xFFE23E26);
+        punkt.setColor(0xFFE5B24A);
         lasso.setStyle(Paint.Style.STROKE); lasso.setStrokeCap(Paint.Cap.ROUND); lasso.setStrokeJoin(Paint.Join.ROUND);
         lasso.setColor(0xFF3CDC8C); lasso.setStrokeWidth(Ui.dp(3));
     }

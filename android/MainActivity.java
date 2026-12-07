@@ -73,9 +73,12 @@ public class MainActivity extends Activity {
 
     FrameLayout inhalt;
     LinearLayout navLeiste;
-    final TextView[] navText = new TextView[4];
-    final View[] navDorn = new View[4];
-    int tab = 0;
+    static final int[] NAV_TAB = {4, 0, -1, 2, 1, 5};
+    static final int[] NAV_ICON = {0, 1, 6, 2, 3, 4};
+    static final String[] NAV_NAME = {"Start", "Termine", "Neu", "Designs", "Kunden", "Finanzen"};
+    final TextView[] navText = new TextView[6];
+    final ImageView[] navBild = new ImageView[6];
+    int tab = 4;
     Runnable zurueck;
     long gewaehlterTag;
     long designTermin = 0;
@@ -111,33 +114,42 @@ public class MainActivity extends Activity {
         wurzel.addView(inhalt, new LinearLayout.LayoutParams(-1, 0, 1f));
         navLeiste = new LinearLayout(this);
         navLeiste.setBackgroundColor(0xFF0E0E0F);
-        String[] namen = {"Termine", "Kunden", "Design", "Mehr"};
-        for (int i = 0; i < 4; i++) {
+        navLeiste.setGravity(Gravity.CENTER_VERTICAL);
+        navLeiste.setPadding(0, dp(6), 0, dp(4));
+        for (int i = 0; i < 6; i++) {
             final int n = i;
             LinearLayout z = new LinearLayout(this);
             z.setOrientation(LinearLayout.VERTICAL);
             z.setGravity(Gravity.CENTER_HORIZONTAL);
-            View dorn = new View(this) {
-                @Override protected void onDraw(Canvas c) {
-                    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); p.setColor(EM);
-                    Path pa = new Path(); pa.moveTo(0, 0); pa.lineTo(getWidth(), 0); pa.lineTo(getWidth() / 2f, getHeight()); pa.close();
-                    c.drawPath(pa, p);
-                }
-            };
-            navDorn[i] = dorn;
-            z.addView(dorn, new LinearLayout.LayoutParams(dp(26), dp(7)));
-            TextView t = tv(this, namen[i].toUpperCase(), 13, GR, true);
+            z.setPadding(0, dp(4), 0, dp(4));
+            ImageView ic = new ImageView(this);
+            navBild[i] = ic;
+            if (NAV_TAB[i] < 0) {
+                android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFF6D585, 0xFFD39A33});
+                g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                ic.setBackground(g);
+                ic.setPadding(dp(13), dp(13), dp(13), dp(13));
+                ic.setImageDrawable(new Ui.Icon(6, DUNKELGOLD));
+                z.addView(ic, new LinearLayout.LayoutParams(dp(50), dp(50)));
+            } else {
+                z.addView(ic, new LinearLayout.LayoutParams(dp(25), dp(25)));
+            }
+            TextView t = tv(this, NAV_NAME[i], 11, GR, true);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(0, dp(15), 0, dp(17));
+            t.setPadding(0, dp(3), 0, 0);
             t.setMaxLines(1);
             navText[i] = t;
             z.addView(t, new LinearLayout.LayoutParams(-1, -2));
-            z.setOnClickListener(v -> tabZeigen(n));
+            z.setOnClickListener(v -> {
+                if (NAV_TAB[n] < 0) terminSeite(0, tagStart(System.currentTimeMillis()) + 10 * 3600000L, 0);
+                else tabZeigen(NAV_TAB[n]);
+            });
             navLeiste.addView(z, new LinearLayout.LayoutParams(0, -2, 1f));
         }
         wurzel.addView(navLeiste, new LinearLayout.LayoutParams(-1, -2));
         setContentView(wurzel);
-        tabZeigen(0);
+        tabZeigen(4);
         if (!importAusIntent(getIntent())) appUpdateSuchen(false);
     }
 
@@ -151,7 +163,7 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (zurueck != null) { Runnable r = zurueck; zurueck = null; r.run(); }
-        else if (tab != 0) tabZeigen(0);
+        else if (tab != 4) tabZeigen(4);
         else super.onBackPressed();
     }
 
@@ -227,9 +239,12 @@ public class MainActivity extends Activity {
     View mitPlus(View seite, final Runnable los) {
         FrameLayout f = new FrameLayout(this);
         f.addView(seite, new FrameLayout.LayoutParams(-1, -1));
-        TextView p = tv(this, "+", 38, TX, true);
+        TextView p = tv(this, "+", 38, DUNKELGOLD, true);
         p.setGravity(Gravity.CENTER);
-        p.setBackground(Ui.voll(EM));
+        android.graphics.drawable.GradientDrawable gg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFF6D585, 0xFFD39A33});
+        gg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        p.setBackground(gg);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(68), dp(68), Gravity.BOTTOM | Gravity.END);
         lp.setMargins(0, 0, dp(20), dp(20));
         p.setOnClickListener(v -> los.run());
@@ -244,9 +259,10 @@ public class MainActivity extends Activity {
     }
 
     void navMarkieren() {
-        for (int i = 0; i < 4; i++) {
-            navText[i].setTextColor(i == tab ? TX : GR);
-            navDorn[i].setVisibility(i == tab ? View.VISIBLE : View.INVISIBLE);
+        for (int i = 0; i < 6; i++) {
+            boolean an = NAV_TAB[i] == tab;
+            navText[i].setTextColor(NAV_TAB[i] < 0 || an ? EM : GR);
+            if (NAV_TAB[i] >= 0) navBild[i].setImageDrawable(new Ui.Icon(NAV_ICON[i], an ? EM : GR));
         }
     }
 
@@ -255,6 +271,8 @@ public class MainActivity extends Activity {
         if (n == 0) tabTermine();
         else if (n == 1) tabKunden();
         else if (n == 2) tabDesign();
+        else if (n == 4) tabStart();
+        else if (n == 5) tabFinanzen();
         else tabMehr();
     }
 
@@ -408,11 +426,11 @@ public class MainActivity extends Activity {
             z.setGravity(Gravity.CENTER);
             z.setPadding(0, dp(10), 0, dp(10));
             z.setBackground(sel ? Ui.voll(EM) : new Ui.Cut(PN, LN, 1, 8));
-            z.addView(tv(this, wt[i], 11, sel ? TX : GR, true));
-            TextView n = tv(this, String.valueOf(kal(d).get(Calendar.DAY_OF_MONTH)), 19, TX, true);
+            z.addView(tv(this, wt[i], 11, sel ? DUNKELGOLD : GR, true));
+            TextView n = tv(this, String.valueOf(kal(d).get(Calendar.DAY_OF_MONTH)), 19, sel ? DUNKELGOLD : TX, true);
             n.setPadding(0, dp(4), 0, dp(2));
             z.addView(n);
-            z.addView(tv(this, hat ? "●" : " ", 8, sel ? TX : EM2, false));
+            z.addView(tv(this, hat ? "●" : " ", 8, sel ? DUNKELGOLD : EM2, false));
             z.setOnClickListener(v -> { gewaehlterTag = d; tabTermine(); });
             leiste.addView(z, weight(1f, -2, 2));
         }
@@ -435,7 +453,7 @@ public class MainActivity extends Activity {
             leer.setOrientation(LinearLayout.VERTICAL);
             leer.setGravity(Gravity.CENTER_HORIZONTAL);
             ImageView e = new ImageView(this);
-            e.setImageDrawable(new Ui.Tribal(0xFF2A1410));
+            e.setImageDrawable(new Ui.Logo()); e.setAlpha(0.4f);
             leer.addView(e, new LinearLayout.LayoutParams(dp(150), dp(165)));
             TextView t = tv(this, "Keine Termine an diesem Tag", 16, GR, false);
             t.setPadding(0, dp(12), 0, 0);
@@ -454,7 +472,7 @@ public class MainActivity extends Activity {
             s.addView(tv(this, liste.size() + (liste.size() == 1 ? " Termin" : " Termine") + " · " + dauerText(minuten), 14, GR, false));
             c.addView(s, lp(-1, -2, 0, 4, 0, 90));
         }
-        zeige(mitPlus(alsSeite(c), () -> terminSeite(0, tag + 10 * 3600000L, 0)), true);
+        zeige(alsSeite(c), true);
     }
 
     LinearLayout.LayoutParams weight(float w, int hDp, int rand) {
@@ -484,7 +502,10 @@ public class MainActivity extends Activity {
         s.setPadding(0, dp(4), 0, 0);
         mitte.addView(s);
         z.addView(mitte, new LinearLayout.LayoutParams(0, -2, 1f));
-        if (t.optDouble("preis", 0) > 0) z.addView(tv(this, eur(t.optDouble("preis")), 17, EM2, true));
+        LinearLayout rechts = new LinearLayout(this); rechts.setOrientation(LinearLayout.VERTICAL); rechts.setGravity(Gravity.END);
+        if (t.optDouble("preis", 0) > 0) rechts.addView(tv(this, eur(t.optDouble("preis")), 17, EM2, true));
+        rechts.addView(statusChip(t), lp(-2, -2, 0, 6, 0, 0));
+        z.addView(rechts, new LinearLayout.LayoutParams(-2, -2));
         z.setOnClickListener(v -> terminSeite(t.optLong("id"), 0, 0));
         return z;
     }
@@ -547,6 +568,15 @@ public class MainActivity extends Activity {
         dp2.addView(b, lp(0, -2, 10, 0, 0, 0)); ((LinearLayout.LayoutParams) b.getLayoutParams()).weight = 1f;
         c.addView(dp2, new LinearLayout.LayoutParams(-1, -2));
 
+        final EditText anz = eingabe("z. B. 50", alt != null && alt.optDouble("anzahlung", 0) > 0 ? String.valueOf(alt.optDouble("anzahlung")).replace(".0", "").replace('.', ',') : "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        feld(c, "Anzahlung (€)", anz);
+        final int[] stat = {alt != null && "anfrage".equals(alt.optString("status")) ? 1 : 0};
+        final int[] bez = {alt != null && alt.optBoolean("bezahlt") ? 1 : 0};
+        c.addView(tv(this, "STATUS", 11, GR, true), lp(-2, -2, 2, 14, 0, 6));
+        c.addView(segment(new String[]{"Bestätigt", "Anfrage"}, stat, null), new LinearLayout.LayoutParams(-1, -2));
+        c.addView(tv(this, "ZAHLUNG", 11, GR, true), lp(-2, -2, 2, 14, 0, 6));
+        c.addView(segment(new String[]{"Offen", "Bezahlt"}, bez, null), new LinearLayout.LayoutParams(-1, -2));
+
         final long[] gespeichert = {id};
         class Sp {
             long tu() {
@@ -560,6 +590,9 @@ public class MainActivity extends Activity {
                     t.put("motiv", motiv.getText().toString().trim());
                     t.put("stelle", stelle.getText().toString().trim());
                     t.put("preis", zahl(preis.getText().toString()));
+                    t.put("anzahlung", zahl(anz.getText().toString()));
+                    t.put("status", stat[0] == 1 ? "anfrage" : "bestaetigt");
+                    t.put("bezahlt", bez[0] == 1);
                     for (JSONObject f : Store.fotosVonTermin(t.optLong("id"))) f.put("kundeId", kunde[0]);
                     Store.save();
                     gewaehlterTag = tagStart(start[0]);
@@ -690,7 +723,7 @@ public class MainActivity extends Activity {
             l.setGravity(Gravity.CENTER_VERTICAL);
             l.setPadding(dp(14), dp(14), dp(14), dp(14));
             l.setBackground(Ui.karte());
-            ImageView e = new ImageView(this); e.setImageDrawable(new Ui.Tribal(0xFF5A1D12));
+            ImageView e = new ImageView(this); e.setImageDrawable(new Ui.Logo()); e.setAlpha(0.4f);
             l.addView(e, lp(dp(34), dp(38), 0, 0, 14, 0));
             l.addView(tv(this, "Noch keine Fotos", 15, GR, false));
             g.addView(l, new LinearLayout.LayoutParams(-1, -2));
@@ -990,7 +1023,7 @@ public class MainActivity extends Activity {
         vf.addView(iv, new FrameLayout.LayoutParams(-1, -1));
         if (datei.exists()) bild(iv, datei, dp(110));
         else {
-            ImageView e = new ImageView(this); e.setImageDrawable(new Ui.Tribal(0xFF3A1810));
+            ImageView e = new ImageView(this); e.setImageDrawable(new Ui.Logo()); e.setAlpha(0.4f);
             vf.setBackgroundColor(PN);
             vf.addView(e, new FrameLayout.LayoutParams(-1, -1));
         }
@@ -1370,6 +1403,335 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ Mehr
+
+    // ------------------------------------------------------------------ Gold-Bausteine
+    View segment(final String[] n, final int[] sel, final Runnable ch) {
+        final LinearLayout r = new LinearLayout(this);
+        final TextView[] t = new TextView[n.length];
+        final Runnable malen = () -> {
+            for (int i = 0; i < t.length; i++) {
+                t[i].setBackground(i == sel[0] ? Ui.voll(EM) : new Ui.Cut(PN, LN, 1, 10));
+                t[i].setTextColor(i == sel[0] ? DUNKELGOLD : GR);
+            }
+        };
+        for (int i = 0; i < n.length; i++) {
+            final int k = i;
+            t[i] = tv(this, n[i], 14, GR, true);
+            t[i].setGravity(Gravity.CENTER);
+            t[i].setPadding(0, dp(12), 0, dp(12));
+            t[i].setOnClickListener(v -> { sel[0] = k; malen.run(); if (ch != null) ch.run(); });
+            r.addView(t[i], weight(1f, -2, 3));
+        }
+        malen.run();
+        return r;
+    }
+
+    View statusChip(JSONObject t) {
+        String txt; int f;
+        if ("anfrage".equals(t.optString("status"))) { txt = "Anfrage"; f = 0xFF5AB4FF; }
+        else if (t.optBoolean("bezahlt")) { txt = "Bezahlt"; f = EM; }
+        else { txt = "Bestätigt"; f = GRUEN; }
+        TextView c = tv(this, txt, 11, f, true);
+        c.setPadding(dp(10), dp(3), dp(10), dp(3));
+        c.setBackground(new Ui.Cut((f & 0x00FFFFFF) | 0x26000000, f, 1, 8));
+        return c;
+    }
+
+    View kachel(int icon, String label, String wert, String sub, int wertFarbe) {
+        LinearLayout k = new LinearLayout(this);
+        k.setOrientation(LinearLayout.VERTICAL);
+        k.setPadding(dp(14), dp(14), dp(14), dp(14));
+        k.setBackground(Ui.karte());
+        LinearLayout o = new LinearLayout(this); o.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView iv = new ImageView(this); iv.setImageDrawable(new Ui.Icon(icon, EM));
+        o.addView(iv, lp(dp(18), dp(18), 0, 0, 8, 0));
+        TextView l = tv(this, label, 12, GR, true); l.setMaxLines(1);
+        o.addView(l);
+        k.addView(o);
+        TextView w = tv(this, wert, 21, wertFarbe, true); w.setPadding(0, dp(10), 0, 0); w.setMaxLines(1);
+        w.setSingleLine(true);
+        k.addView(w);
+        TextView sb = tv(this, sub, 12, GR, false); sb.setPadding(0, dp(3), 0, 0); sb.setMaxLines(2);
+        k.addView(sb);
+        return k;
+    }
+
+    View avatar(String name, int groesse) {
+        String in = name != null && name.trim().length() > 0 ? name.trim().substring(0, 1).toUpperCase() : "?";
+        TextView a = tv(this, in, groesse * 0.42f, EM, true);
+        a.setGravity(Gravity.CENTER);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        g.setColor(0xFF2A2214); g.setStroke(dp(1), 0xFF5A4720);
+        a.setBackground(g);
+        a.setLayoutParams(new LinearLayout.LayoutParams(dp(groesse), dp(groesse)));
+        return a;
+    }
+
+    // ------------------------------------------------------------------ Start
+    void tabStart() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(20), dp(24), dp(20), dp(24));
+        LinearLayout kopf = new LinearLayout(this);
+        kopf.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView lg = new ImageView(this); lg.setImageDrawable(new Ui.Logo());
+        kopf.addView(lg, lp(dp(54), dp(54), 0, 0, 12, 0));
+        LinearLayout nm = new LinearLayout(this); nm.setOrientation(LinearLayout.VERTICAL);
+        nm.addView(tv(this, "STICHTAG", 24, EM, true));
+        nm.addView(tv(this, fmt("EEEE, d. MMMM", System.currentTimeMillis()), 13, GR, false));
+        kopf.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView zahn = new ImageView(this);
+        zahn.setImageDrawable(new Ui.Icon(5, GR));
+        zahn.setPadding(dp(8), dp(8), dp(8), dp(8));
+        zahn.setOnClickListener(v -> { tab = 3; navMarkieren(); tabMehr(); });
+        kopf.addView(zahn, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        c.addView(kopf);
+        c.addView(raum(20));
+
+        long jetzt = System.currentTimeMillis(), heute = tagStart(jetzt);
+        List<JSONObject> alle = Store.termine(0, Long.MAX_VALUE);
+        JSONObject next = null; int anfragen = 0;
+        for (JSONObject t : alle) {
+            long ende = t.optLong("start") + t.optInt("dauer", 60) * 60000L;
+            if (ende < jetzt) continue;
+            if ("anfrage".equals(t.optString("status"))) { anfragen++; continue; }
+            if (next == null) next = t;
+        }
+        String nText = "–", nSub = "Keine Termine geplant";
+        if (next != null) {
+            boolean h = tagStart(next.optLong("start")) == heute;
+            nText = (h ? "Heute " : fmt("EEE, d. MMM", next.optLong("start")) + " ") + fmt("HH:mm", next.optLong("start"));
+            nSub = Store.kundenName(next);
+        }
+        double hEin = summeBezahlt(heute, tagPlus(heute, 1));
+        int hAnz = Store.termine(heute, tagPlus(heute, 1)).size();
+        double[] offen = offenSumme();
+
+        LinearLayout r1 = new LinearLayout(this);
+        r1.addView(kachel(7, "Nächster Termin", nText, nSub, TX), weight(1f, -2, 4));
+        r1.addView(kachel(8, "Heutige Einnahmen", eur(hEin), hAnz + (hAnz == 1 ? " Termin heute" : " Termine heute"), EM2), weight(1f, -2, 4));
+        c.addView(r1, new LinearLayout.LayoutParams(-1, -2));
+        c.addView(raum(8));
+        LinearLayout r2 = new LinearLayout(this);
+        View ka = kachel(9, "Neue Anfragen", String.valueOf(anfragen), anfragen == 1 ? "Anfrage wartet" : "Anfragen warten", 0xFF5AB4FF);
+        ka.setOnClickListener(v -> { tab = 0; navMarkieren(); tabTermine(); });
+        r2.addView(ka, weight(1f, -2, 4));
+        View ko = kachel(10, "Offene Zahlungen", eur(offen[0]), (int) offen[1] + (offen[1] == 1 ? " Termin" : " Termine"), TX);
+        ko.setOnClickListener(v -> tabZeigen(5));
+        r2.addView(ko, weight(1f, -2, 4));
+        c.addView(r2, new LinearLayout.LayoutParams(-1, -2));
+
+        c.addView(tv(this, "NÄCHSTE KUNDEN", 12, EM, true), lp(-2, -2, 2, 26, 0, 10));
+        int n = 0;
+        for (JSONObject t : alle) {
+            if (n >= 3) break;
+            long ende = t.optLong("start") + t.optInt("dauer", 60) * 60000L;
+            if (ende < jetzt || "anfrage".equals(t.optString("status"))) continue;
+            n++;
+            LinearLayout z = new LinearLayout(this);
+            z.setGravity(Gravity.CENTER_VERTICAL);
+            z.setPadding(dp(14), dp(12), dp(14), dp(12));
+            z.setBackground(Ui.karte());
+            String kn = Store.kundenName(t);
+            View av = avatar(kn, 44);
+            z.addView(av, lp(dp(44), dp(44), 0, 0, 12, 0));
+            LinearLayout m = new LinearLayout(this); m.setOrientation(LinearLayout.VERTICAL);
+            TextView a = tv(this, kn, 17, TX, true); a.setMaxLines(1); a.setEllipsize(TextUtils.TruncateAt.END);
+            m.addView(a);
+            String sub = t.optString("motiv").length() > 0 ? t.optString("motiv") : "Kein Motiv eingetragen";
+            TextView b = tv(this, sub, 13, GR, false); b.setMaxLines(1); b.setEllipsize(TextUtils.TruncateAt.END);
+            m.addView(b);
+            z.addView(m, new LinearLayout.LayoutParams(0, -2, 1f));
+            LinearLayout rr = new LinearLayout(this); rr.setOrientation(LinearLayout.VERTICAL); rr.setGravity(Gravity.END);
+            rr.addView(tv(this, fmt("HH:mm", t.optLong("start")), 17, EM2, true));
+            rr.addView(tv(this, tagStart(t.optLong("start")) == heute ? "Heute" : fmt("EEE, d. MMM", t.optLong("start")), 12, GR, false));
+            z.addView(rr);
+            final long tid = t.optLong("id");
+            z.setOnClickListener(v -> terminSeite(tid, 0, 0));
+            c.addView(z, lp(-1, -2, 0, 0, 0, 8));
+        }
+        if (n == 0) c.addView(tv(this, "Keine kommenden Termine", 14, GR, false), lp(-2, -2, 2, 0, 0, 8));
+
+        TextView neu = knopf(this, "+  Neuer Termin", EM, 0, DUNKELGOLD, 16);
+        neu.setOnClickListener(v -> terminSeite(0, heute + 10 * 3600000L, 0));
+        c.addView(neu, lp(-1, -2, 0, 18, 0, 0));
+        zeige(alsSeite(c), true);
+    }
+
+    double summeBezahlt(long von, long bis) {
+        double s = 0;
+        for (JSONObject t : Store.termine(von, bis)) if (t.optBoolean("bezahlt")) s += t.optDouble("preis", 0);
+        return s;
+    }
+
+    double[] offenSumme() {
+        long jetzt = System.currentTimeMillis();
+        double s = 0; int n = 0;
+        for (JSONObject t : Store.termine(0, jetzt)) {
+            if ("anfrage".equals(t.optString("status")) || t.optBoolean("bezahlt")) continue;
+            double o = Math.max(0, t.optDouble("preis", 0) - t.optDouble("anzahlung", 0));
+            if (o > 0) { s += o; n++; }
+        }
+        return new double[]{s, n};
+    }
+
+    // ------------------------------------------------------------------ Finanzen
+    int finArt = 1;
+
+    long periode(int art, int versatz) {
+        Calendar k = kal(tagStart(System.currentTimeMillis()));
+        if (art == 0) { k.add(Calendar.DAY_OF_YEAR, -((k.get(Calendar.DAY_OF_WEEK) + 5) % 7)); k.add(Calendar.WEEK_OF_YEAR, versatz); }
+        else if (art == 1) { k.set(Calendar.DAY_OF_MONTH, 1); k.add(Calendar.MONTH, versatz); }
+        else { k.set(Calendar.DAY_OF_YEAR, 1); k.add(Calendar.YEAR, versatz); }
+        return k.getTimeInMillis();
+    }
+
+    static class Balken extends View {
+        double[] w; String[] l; final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Balken(Context c, double[] w, String[] l) { super(c); this.w = w; this.l = l; }
+        @Override protected void onDraw(Canvas c) {
+            int W = getWidth(), H = getHeight();
+            float unten = H - dp(20);
+            double max = 1; for (double v : w) max = Math.max(max, v);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1)); p.setColor(0xFF2A2318);
+            for (int i = 0; i < 4; i++) { float y = unten * i / 3f + dp(2); c.drawLine(0, y, W, y, p); }
+            p.setStyle(Paint.Style.FILL);
+            float slot = W / (float) w.length, bw = Math.min(slot * 0.6f, dp(26));
+            for (int i = 0; i < w.length; i++) {
+                float x = slot * i + (slot - bw) / 2f;
+                float h = (float) (w[i] / max) * (unten - dp(6));
+                p.setShader(new android.graphics.LinearGradient(0, unten - h, 0, unten, 0xFFF6D585, 0xFFB98529, android.graphics.Shader.TileMode.CLAMP));
+                if (h > 0) c.drawRoundRect(new android.graphics.RectF(x, unten - h, x + bw, unten), dp(4), dp(4), p);
+                p.setShader(null);
+                if (l[i] != null) { p.setColor(0xFF9A9286); p.setTextSize(dp(11)); p.setTextAlign(Paint.Align.CENTER); c.drawText(l[i], x + bw / 2f, H - dp(4), p); }
+            }
+        }
+    }
+
+    void tabFinanzen() {
+        final LinearLayout c = spalte("Überblick", "Finanzen");
+        final int[] art = {finArt};
+        c.addView(segment(new String[]{"Woche", "Monat", "Jahr"}, art, () -> { finArt = art[0]; tabFinanzen(); }), new LinearLayout.LayoutParams(-1, -2));
+        c.addView(raum(16));
+        long von = periode(finArt, 0), bis = periode(finArt, 1), vVon = periode(finArt, -1);
+        double ein = summeBezahlt(von, bis), vor = summeBezahlt(vVon, von);
+        double aus = 0;
+        for (JSONObject a : Store.liste("ausgaben")) { long d = a.optLong("datum"); if (d >= von && d < bis) aus += a.optDouble("betrag", 0); }
+        double anz = 0;
+        for (JSONObject t : Store.termine(von, bis)) if (!"anfrage".equals(t.optString("status"))) anz += t.optDouble("anzahlung", 0);
+        double[] offen = offenSumme();
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(16), dp(16), dp(12));
+        box.setBackground(Ui.karte());
+        box.addView(tv(this, finArt == 0 ? "UMSATZ DIESE WOCHE" : finArt == 1 ? "UMSATZ " + fmt("MMMM", von).toUpperCase() : "UMSATZ " + fmt("yyyy", von), 12, GR, true));
+        box.addView(tv(this, eur(ein), 34, EM2, true));
+        String pr;
+        if (vor > 0) { long pc = Math.round((ein - vor) / vor * 100); pr = (pc >= 0 ? "▲ +" : "▼ ") + pc + " % zur Vorperiode"; }
+        else pr = "Vorperiode: " + eur(vor);
+        box.addView(tv(this, pr, 13, vor > 0 && ein < vor ? EM : GRUEN, false));
+        int nb = finArt == 0 ? 7 : finArt == 1 ? kal(von).getActualMaximum(Calendar.DAY_OF_MONTH) : 12;
+        double[] w = new double[nb]; String[] lb = new String[nb];
+        String[] wt = {"Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"};
+        String[] mn = {"J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"};
+        for (JSONObject t : Store.termine(von, bis)) {
+            if (!t.optBoolean("bezahlt")) continue;
+            Calendar k = kal(t.optLong("start"));
+            int i = finArt == 0 ? (k.get(Calendar.DAY_OF_WEEK) + 5) % 7 : finArt == 1 ? k.get(Calendar.DAY_OF_MONTH) - 1 : k.get(Calendar.MONTH);
+            if (i >= 0 && i < nb) w[i] += t.optDouble("preis", 0);
+        }
+        for (int i = 0; i < nb; i++) lb[i] = finArt == 0 ? wt[i] : finArt == 2 ? mn[i] : ((i + 1) % 5 == 0 || i == 0 ? String.valueOf(i + 1) : null);
+        box.addView(new Balken(this, w, lb), lp(-1, dp(150), 0, 12, 0, 0));
+        c.addView(box, new LinearLayout.LayoutParams(-1, -2));
+        c.addView(raum(8));
+
+        LinearLayout r = new LinearLayout(this);
+        r.addView(kachel(8, "Ausgaben", eur(aus), "in dieser Zeit", TX), weight(1f, -2, 3));
+        r.addView(kachel(7, "Anzahlungen", eur(anz), "angenommen", TX), weight(1f, -2, 3));
+        r.addView(kachel(10, "Offen", eur(offen[0]), (int) offen[1] + " Termine", EM2), weight(1f, -2, 3));
+        c.addView(r, new LinearLayout.LayoutParams(-1, -2));
+
+        // Ausgaben
+        LinearLayout ah = new LinearLayout(this); ah.setGravity(Gravity.CENTER_VERTICAL);
+        ah.addView(tv(this, "AUSGABEN", 12, EM, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView ad = knopf(this, "+ Ausgabe", PN, LN, EM2, 12);
+        ad.setOnClickListener(v -> ausgabeDialog());
+        ah.addView(ad, new LinearLayout.LayoutParams(-2, dp(38)));
+        c.addView(ah, lp(-1, -2, 2, 26, 0, 10));
+        int na = 0;
+        for (final JSONObject a : Store.liste("ausgaben")) {
+            long d = a.optLong("datum");
+            if (d < von || d >= bis) continue;
+            na++;
+            LinearLayout z = new LinearLayout(this); z.setGravity(Gravity.CENTER_VERTICAL);
+            z.setPadding(dp(14), dp(12), dp(14), dp(12)); z.setBackground(Ui.karte());
+            LinearLayout m = new LinearLayout(this); m.setOrientation(LinearLayout.VERTICAL);
+            m.addView(tv(this, a.optString("titel"), 16, TX, true));
+            m.addView(tv(this, fmt("d. MMM yyyy", d), 12, GR, false));
+            z.addView(m, new LinearLayout.LayoutParams(0, -2, 1f));
+            z.addView(tv(this, "−" + eur(a.optDouble("betrag", 0)), 16, TX, true));
+            z.setOnLongClickListener(v -> {
+                dialog().setTitle("Ausgabe löschen?").setPositiveButton("Löschen", (dd, ww) -> { Store.entferne("ausgaben", a.optLong("id")); Store.save(); tabFinanzen(); })
+                        .setNegativeButton("Abbrechen", null).show();
+                return true;
+            });
+            c.addView(z, lp(-1, -2, 0, 0, 0, 8));
+        }
+        if (na == 0) c.addView(tv(this, "Keine Ausgaben in dieser Zeit", 14, GR, false), lp(-2, -2, 2, 0, 0, 8));
+        else c.addView(tv(this, "Lange drücken zum Löschen", 11, GR, false), lp(-2, -2, 2, 0, 0, 0));
+
+        // Top Motive
+        c.addView(tv(this, "TOP MOTIVE", 12, EM, true), lp(-2, -2, 2, 26, 0, 10));
+        java.util.LinkedHashMap<String, double[]> mo = new java.util.LinkedHashMap<>();
+        for (JSONObject t : Store.termine(von, bis)) {
+            String m = t.optString("motiv").trim();
+            if (m.length() == 0 || "anfrage".equals(t.optString("status"))) continue;
+            String key = m.toLowerCase(Locale.GERMAN);
+            double[] v = mo.get(key); if (v == null) { v = new double[2]; mo.put(key, v); }
+            v[0] += 1; v[1] += t.optDouble("preis", 0);
+        }
+        List<java.util.Map.Entry<String, double[]>> es = new ArrayList<>(mo.entrySet());
+        java.util.Collections.sort(es, (x, y) -> Double.compare(y.getValue()[1] + y.getValue()[0], x.getValue()[1] + x.getValue()[0]));
+        for (int i = 0; i < Math.min(3, es.size()); i++) {
+            String nm = es.get(i).getKey(); nm = nm.substring(0, 1).toUpperCase() + nm.substring(1);
+            LinearLayout z = new LinearLayout(this); z.setGravity(Gravity.CENTER_VERTICAL);
+            z.setPadding(dp(14), dp(12), dp(14), dp(12)); z.setBackground(Ui.karte());
+            z.addView(tv(this, (i + 1) + "", 16, EM, true), lp(dp(24), -2, 0, 0, 6, 0));
+            TextView a = tv(this, nm, 16, TX, true); a.setMaxLines(1); a.setEllipsize(TextUtils.TruncateAt.END);
+            z.addView(a, new LinearLayout.LayoutParams(0, -2, 1f));
+            z.addView(tv(this, (int) es.get(i).getValue()[0] + "× · " + eur(es.get(i).getValue()[1]), 14, GR, false));
+            c.addView(z, lp(-1, -2, 0, 0, 0, 8));
+        }
+        if (es.isEmpty()) c.addView(tv(this, "Noch keine Motive in dieser Zeit", 14, GR, false), lp(-2, -2, 2, 0, 0, 8));
+        zeige(alsSeite(c), true);
+    }
+
+    void ausgabeDialog() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(20), dp(10), dp(20), 0);
+        final EditText t = eingabe("z. B. Farbe, Nadeln", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        final EditText b = eingabe("Betrag (€)", "", InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        feld(l, "Bezeichnung", t);
+        feld(l, "Betrag (€)", b);
+        dialog().setTitle("Neue Ausgabe").setView(l).setPositiveButton("Speichern", (d, w) -> {
+            double v = zahl(b.getText().toString());
+            if (v <= 0) { toast("Bitte einen Betrag eingeben"); return; }
+            try {
+                JSONObject o = new JSONObject();
+                o.put("id", Store.neueId());
+                o.put("datum", System.currentTimeMillis());
+                o.put("betrag", v);
+                o.put("titel", t.getText().toString().trim().length() > 0 ? t.getText().toString().trim() : "Ausgabe");
+                Store.arr("ausgaben").put(o);
+                Store.save();
+            } catch (Throwable e) { toast("Speichern ging nicht"); }
+            tabFinanzen();
+        }).setNegativeButton("Abbrechen", null).show();
+    }
+
     void tabMehr() {
         LinearLayout c = spalte("Einstellungen", "Mehr");
         c.addView(tv(this, "TEXT FÜR DIE WHATSAPP-ERINNERUNG", 12, EM, true), lp(-2, -2, 0, 0, 0, 10));
@@ -1395,7 +1757,7 @@ public class MainActivity extends Activity {
         vt.setPadding(0, dp(18), 0, 0);
         c.addView(vt);
         ImageView e = new ImageView(this);
-        e.setImageDrawable(new Ui.Tribal(0xFF2A1410));
+        e.setImageDrawable(new Ui.Logo()); e.setAlpha(0.4f);
         c.addView(e, lp(dp(140), dp(155), 0, 30, 0, 0));
         zeige(alsSeite(c), true);
     }
