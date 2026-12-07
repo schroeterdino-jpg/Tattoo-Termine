@@ -1369,6 +1369,8 @@ public class MainActivity extends Activity {
         final TextView plus = knopf(this, "+ Motiv", PN, LN, TX, 13);
         final TextView rad = knopf(this, "Radieren", PN, LN, TX, 13);
         final TextView swb = knopf(this, "Schwarz-Weiß", PN, LN, TX, 13);
+        final TextView fst = knopf(this, "Freistellen (KI)", PN, LN, EM2, 13);
+        fst.setOnClickListener(v -> freistellen(dv, fst, hinweis));
         final TextView rz = knopf(this, "Strich zurück", PN, LN, GR, 13);
         final LinearLayout rpz = new LinearLayout(this);
         rpz.setGravity(Gravity.CENTER_VERTICAL);
@@ -1461,9 +1463,11 @@ public class MainActivity extends Activity {
         sz2.addView(skizze, weight(1f, -2, 3));
         LinearLayout sz3 = new LinearLayout(this);
         if (!ohneMotiv) { sz3.addView(rad, weight(1f, -2, 3)); sz3.addView(swb, weight(1f, -2, 3)); }
+        LinearLayout sz4 = new LinearLayout(this);
+        if (!ohneMotiv) sz4.addView(fst, weight(1f, -2, 3));
         if (!ohneMotiv) reg.addView(sz, lp(-1, -2, 0, 10, 0, 0));
         reg.addView(sz2, lp(-1, -2, 0, ohneMotiv ? 10 : 8, 0, 0));
-        if (!ohneMotiv) { reg.addView(sz3, lp(-1, -2, 0, 8, 0, 0)); reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0)); }
+        if (!ohneMotiv) { reg.addView(sz3, lp(-1, -2, 0, 8, 0, 0)); reg.addView(sz4, lp(-1, -2, 0, 8, 0, 0)); reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0)); }
 
         // Stift: Farben, Zurueck, Loeschen
         int[] farben = {0xFF111111, 0xFFFFFFFF, EM};
@@ -1521,6 +1525,37 @@ public class MainActivity extends Activity {
         c.drawColor(0xFF2A2321);
         c.drawBitmap(b, 0, 0, null);
         return o;
+    }
+
+    /** KI-Freistellung (Google ML Kit, laeuft auf dem Handy): behaelt das Hauptmotiv des gewaehlten Teils. */
+    void freistellen(final DesignView dv, final TextView knopf, final TextView hinweis) {
+        final Bitmap b = dv.aktivBild();
+        if (b == null) { toast("Erst ein Motiv wählen"); return; }
+        knopf.setText("SUCHE MOTIV …");
+        hinweis.setText("KI SUCHT DAS HAUPTMOTIV · BEIM ERSTEN MAL KURZER DOWNLOAD");
+        final Runnable fertig = () -> knopf.setText("FREISTELLEN (KI)");
+        try {
+            final com.google.mlkit.vision.segmentation.subject.SubjectSegmenter seg =
+                    com.google.mlkit.vision.segmentation.subject.SubjectSegmentation.getClient(
+                            new com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions.Builder().enableForegroundBitmap().build());
+            seg.process(com.google.mlkit.vision.common.InputImage.fromBitmap(b, 0))
+                    .addOnSuccessListener(res -> {
+                        Bitmap fg = res.getForegroundBitmap();
+                        fertig.run();
+                        seg.close();
+                        if (fg == null) { toast("Kein Motiv gefunden"); return; }
+                        dv.aktivErsetzen(fg);
+                        hinweis.setText("FREIGESTELLT · MIT „STRICH ZURÜCK“ RÜCKGÄNGIG · MIT DEM RADIERER NACHARBEITEN");
+                    })
+                    .addOnFailureListener(err -> {
+                        fertig.run();
+                        seg.close();
+                        toast("Freistellen ging nicht. Internet an? Beim ersten Mal lädt Google das Modell.");
+                    });
+        } catch (Throwable t) {
+            fertig.run();
+            toast("Freistellen ging nicht");
+        }
     }
 
     void designSpeichern(final DesignView dv) { designAblegen(dv.rendern()); }
