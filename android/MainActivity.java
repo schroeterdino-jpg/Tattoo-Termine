@@ -1542,9 +1542,9 @@ public class MainActivity extends Activity {
                     .addOnSuccessListener(res -> {
                         Bitmap fg = res.getForegroundBitmap();
                         fertig.run();
+                        if (fg == null) { seg.close(); toast("Kein Motiv gefunden"); return; }
+                        try { dv.aktivErsetzen(fg); } catch (Throwable t2) { toast("Freistellen ging nicht"); }
                         seg.close();
-                        if (fg == null) { toast("Kein Motiv gefunden"); return; }
-                        dv.aktivErsetzen(fg);
                         hinweis.setText("FREIGESTELLT · MIT „STRICH ZURÜCK“ RÜCKGÄNGIG · MIT DEM RADIERER NACHARBEITEN");
                     })
                     .addOnFailureListener(err -> {
