@@ -1853,8 +1853,12 @@ public class MainActivity extends Activity {
                 Bitmap b = dv.aktivAnzeige();
                 if (b == null) toast("Erst ein Motiv wählen"); else vorlageSpeichern(b);
             });
-            TextView[] ak = {schrift, spieg, symm, alsV, tl, zh};
-            String[] akn = {"Schriftzug", "Spiegeln", "Symmetrie", "Als Vorlage", "Teil löschen", "Zurückholen"};
+            final TextView umk = knopf(this, "Hell/Dunkel", PN, LN, TX, 12);
+            umk.setOnClickListener(v -> dv.umkehren());
+            final TextView hgd = knopf(this, "Arm drehen", PN, LN, TX, 12);
+            hgd.setOnClickListener(v -> hintergrundDrehenDialog(dv));
+            TextView[] ak = {schrift, spieg, symm, umk, hgd, alsV, tl, zh};
+            String[] akn = {"Schriftzug", "Spiegeln", "Symmetrie", "Hell/Dunkel", "Arm drehen", "Als Vorlage", "Teil löschen", "Zurückholen"};
             for (int i = 0; i < ak.length; i++) {
                 ak[i].setText(akn[i].toUpperCase());
                 ak[i].setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -1924,6 +1928,34 @@ public class MainActivity extends Activity {
         reg.addView(az, lp(-1, -2, 0, 10, 0, 0));
         w.addView(reg, new LinearLayout.LayoutParams(-1, -2));
         zeige(w, false);
+    }
+
+
+    /** Hintergrundbild drehen: 90-Grad-Knoepfe und feiner Regler. */
+    void hintergrundDrehenDialog(final DesignView dv) {
+        if (dv.armOrig == null) { toast("Kein Hintergrundbild vorhanden"); return; }
+        final LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setPadding(dp(18), dp(10), dp(18), dp(6));
+        final TextView grad = tv(this, Math.round(dv.armWinkel) + "°", 18, EM2, true);
+        b.addView(grad);
+        final SeekBar sb = new SeekBar(this);
+        sb.setMax(360); sb.setProgress(Math.round(dv.armWinkel) % 361);
+        sb.setProgressTintList(ColorStateList.valueOf(EM)); sb.setThumbTintList(ColorStateList.valueOf(TX));
+        b.addView(sb, lp(-1, -2, 0, 8, 0, 8));
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s, int p, boolean u) { if (u) grad.setText(p + "°"); }
+            public void onStartTrackingTouch(SeekBar s) { }
+            public void onStopTrackingTouch(SeekBar s) { dv.armDrehen(s.getProgress()); }
+        });
+        LinearLayout z = new LinearLayout(this);
+        TextView l = knopf(this, "⟲ 90°", PN, LN, TX, 14);
+        TextView r = knopf(this, "⟳ 90°", PN, LN, TX, 14);
+        l.setOnClickListener(v -> { dv.armDrehen(dv.armWinkel - 90f); sb.setProgress(Math.round(dv.armWinkel)); grad.setText(Math.round(dv.armWinkel) + "°"); });
+        r.setOnClickListener(v -> { dv.armDrehen(dv.armWinkel + 90f); sb.setProgress(Math.round(dv.armWinkel)); grad.setText(Math.round(dv.armWinkel) + "°"); });
+        z.addView(l, weight(1f, -2, 6)); z.addView(r, weight(1f, -2, 6));
+        b.addView(z, lp(-1, -2, 0, 4, 0, 4));
+        dialog().setTitle("Hintergrund drehen").setView(b).setPositiveButton("Fertig", null).show();
     }
 
     /** JPEG kennt keine Durchsichtigkeit: auf dunklen Grund legen. */
