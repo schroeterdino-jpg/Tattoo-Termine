@@ -204,6 +204,29 @@ public class DesignView extends View {
             c[i] = gruen ? g : -10f;
             if (r > -1e8f) c[i] = Math.min(c[i], -r);
         }
+        // lose Flecken entfernen: nur zusammenhaengende Bereiche behalten, die mindestens 4 % vom groessten sind
+        int[] lab = new int[M * M];
+        ArrayList<int[]> teileL = new ArrayList<>();
+        int[] qq = new int[M * M];
+        int nl = 0, groesster = 0;
+        for (int i0 = 0; i0 < c.length; i0++) {
+            if (c[i0] <= 0 || lab[i0] != 0) continue;
+            nl++;
+            int qh = 0, qt = 0;
+            qq[qt++] = i0; lab[i0] = nl;
+            while (qh < qt) {
+                int i = qq[qh++], x = i % M, y = i / M;
+                if (x > 0 && c[i - 1] > 0 && lab[i - 1] == 0) { lab[i - 1] = nl; qq[qt++] = i - 1; }
+                if (x + 1 < M && c[i + 1] > 0 && lab[i + 1] == 0) { lab[i + 1] = nl; qq[qt++] = i + 1; }
+                if (y > 0 && c[i - M] > 0 && lab[i - M] == 0) { lab[i - M] = nl; qq[qt++] = i - M; }
+                if (y + 1 < M && c[i + M] > 0 && lab[i + M] == 0) { lab[i + M] = nl; qq[qt++] = i + M; }
+            }
+            teileL.add(new int[]{nl, qt});
+            groesster = Math.max(groesster, qt);
+        }
+        boolean[] ok = new boolean[nl + 1];
+        for (int[] tl : teileL) ok[tl[0]] = tl[1] >= groesster * 0.04f;
+        for (int i = 0; i < c.length; i++) if (c[i] > 0 && !ok[lab[i]]) c[i] = -10f;
         int[] o = new int[W * H];
         samOrig.getPixels(o, 0, W, 0, 0, W, H);
         for (int y = 0; y < H; y++) {
@@ -215,7 +238,7 @@ public class DesignView extends View {
                 int x0 = (int) fx, x1 = Math.min(M - 1, x0 + 1);
                 float tx = fx - x0;
                 float v = (1 - ty) * ((1 - tx) * c[y0 * M + x0] + tx * c[y0 * M + x1]) + ty * ((1 - tx) * c[y1 * M + x0] + tx * c[y1 * M + x1]);
-                float al = Math.max(0f, Math.min(1f, (v + 0.3f) / 0.6f));   // scharfe Kante, kein Abdunkeln
+                float al = Math.max(0f, Math.min(1f, (v - 0.4f) / 0.6f));   // scharfe Kante, etwas nach innen: kein dunkler Saum
                 int p = o[y * W + x];
                 o[y * W + x] = (((int) ((p >>> 24) * al)) << 24) | (p & 0xFFFFFF);
             }
