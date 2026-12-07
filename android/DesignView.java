@@ -215,7 +215,7 @@ public class DesignView extends View {
                 int x0 = (int) fx, x1 = Math.min(M - 1, x0 + 1);
                 float tx = fx - x0;
                 float v = (1 - ty) * ((1 - tx) * c[y0 * M + x0] + tx * c[y0 * M + x1]) + ty * ((1 - tx) * c[y1 * M + x0] + tx * c[y1 * M + x1]);
-                float al = Math.max(0f, Math.min(1f, v * 0.5f + 0.5f));
+                float al = Math.max(0f, Math.min(1f, (v + 0.3f) / 0.6f));   // scharfe Kante, kein Abdunkeln
                 int p = o[y * W + x];
                 o[y * W + x] = (((int) ((p >>> 24) * al)) << 24) | (p & 0xFFFFFF);
             }
