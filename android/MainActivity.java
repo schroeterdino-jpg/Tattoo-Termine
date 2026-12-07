@@ -1512,6 +1512,7 @@ public class MainActivity extends Activity {
         final TextView rad = knopf(this, "Radieren", PN, LN, TX, 13);
         final TextView swb = knopf(this, "Schwarz-Weiß", PN, LN, TX, 13);
         final TextView rz = knopf(this, "Strich zurück", PN, LN, GR, 13);
+        final TextView zoom = knopf(this, "Zoom", PN, LN, TX, 13);
         final LinearLayout rpz = new LinearLayout(this);
         rpz.setGravity(Gravity.CENTER_VERTICAL);
         rpz.setVisibility(View.GONE);
@@ -1640,6 +1641,13 @@ public class MainActivity extends Activity {
             hinweis.setText(an ? "STELLE ANFASSEN UND ZIEHEN · REGLER = GRÖSSE DER STELLE · REST BLEIBT" : "ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN");
             dv.invalidate();
         });
+        zoom.setOnClickListener(v -> {
+            dv.ansichtModus = !dv.ansichtModus;
+            schalter(zoom, dv.ansichtModus);
+            if (!dv.ansichtModus && dv.ansichtGezoomt()) { /* Ansicht bleibt, Motiv wieder bearbeitbar */ }
+            hinweis.setText(dv.ansichtModus ? "ZOOM AN · MIT ZWEI FINGERN GROSS ZIEHEN, MIT EINEM FINGER VERSCHIEBEN · NOCHMAL TIPPEN = ZURÜCK ZUM BEARBEITEN" : "ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN");
+        });
+        zoom.setOnLongClickListener(v -> { dv.ansichtZurueck(); toast("Ansicht zurückgesetzt"); return true; });
         dehn.setOnClickListener(v -> {
             boolean an = !(dv.verformen && dv.dehnenModus);
             radAus.run();
@@ -1675,7 +1683,7 @@ public class MainActivity extends Activity {
         sz2.addView(skizze, weight(1f, -2, 3));
         if (ohneMotiv) sz2.addView(rueck, weight(1f, -2, 3));
         LinearLayout sz3 = new LinearLayout(this);
-        if (!ohneMotiv) { sz3.addView(rad, weight(1f, -2, 3)); sz3.addView(swb, weight(1f, -2, 3)); }
+        if (!ohneMotiv) { sz3.addView(rad, weight(1f, -2, 3)); sz3.addView(swb, weight(1f, -2, 3)); sz3.addView(zoom, weight(0.7f, -2, 3)); }
         LinearLayout sz4 = new LinearLayout(this);
         if (!ohneMotiv) { sz4.addView(dehn, weight(1f, -2, 3)); sz4.addView(verf, weight(1f, -2, 3)); }
         LinearLayout sz5 = new LinearLayout(this);
