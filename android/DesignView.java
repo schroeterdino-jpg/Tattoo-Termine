@@ -17,7 +17,7 @@ import java.util.ArrayList;
 public class DesignView extends View {
     interface Rueck { void los(String text); }
 
-    static final int G = 9;
+    static final int G = 17;
 
     static class Teil {
         Bitmap orig, anzeige;
@@ -49,7 +49,7 @@ public class DesignView extends View {
     boolean markieren = false;
     int markFarbe = 1;
     float pinsel = 16;
-    boolean weissWeg = true, skizzieren = false, verformen = false, schneiden = false;
+    boolean weissWeg = true, skizzieren = false, verformen = false, schneiden = false, dehnenModus = false;
     Rueck rueck;
     private boolean exportKlar = false;
     final ArrayList<Teil> teile = new ArrayList<>();
@@ -57,6 +57,15 @@ public class DesignView extends View {
     private int ziehe = -1;
     private float[] g0;
     private float sx0, sy0;
+    private int dhx = 0, dhy = 0;
+    private float[] bb0;
+
+    /** Rahmen um alle Gitterpunkte: minX, minY, maxX, maxY (Teil-Koordinaten). */
+    private static float[] gitterRahmen(float[] g) {
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        for (int i = 0; i < G * G; i++) { x0 = Math.min(x0, g[i * 2]); x1 = Math.max(x1, g[i * 2]); y0 = Math.min(y0, g[i * 2 + 1]); y1 = Math.max(y1, g[i * 2 + 1]); }
+        return new float[]{x0, y0, x1, y1};
+    }
     private float ansicht = 1f;
     private final Paint punkt = new Paint(Paint.ANTI_ALIAS_FLAG);
     int deckkraft = 178;
@@ -111,6 +120,7 @@ public class DesignView extends View {
     boolean schwarzWeiss() {
         Teil t = aktiv();
         if (t == null) return false;
+        merke();
         t.sw = !t.sw;
         t.anzeige = anzeigeVon(t);
         invalidate();
@@ -275,23 +285,44 @@ public class DesignView extends View {
         return true;
     }
 
+    // ---- Rueckgaengig (ganzer Stand: Teile, Lage, Form, Skizze)
+    private final ArrayList<Object[]> stand = new ArrayList<>();
+    private boolean merkenOffen = false;
+
+    void merke() {
+        ArrayList<Object[]> l = new ArrayList<>();
+        for (Teil t : teile) l.add(new Object[]{t, t.orig, t.anzeige, t.cx, t.cy, t.sc, t.rot, t.sw, t.gitter.clone(), t.verzerrt});
+        stand.add(new Object[]{l, sel, new ArrayList<>(striche)});
+        if (stand.size() > 30) stand.remove(0);
+    }
+
+    private void lazyMerke() { if (merkenOffen) { merkenOffen = false; merke(); } }
+
+    @SuppressWarnings("unchecked")
+    boolean rueckgaengig() {
+        if (stand.isEmpty()) return false;
+        Object[] s0 = stand.remove(stand.size() - 1);
+        teile.clear();
+        for (Object[] o : (ArrayList<Object[]>) s0[0]) {
+            Teil t = (Teil) o[0];
+            t.orig = (Bitmap) o[1]; t.anzeige = (Bitmap) o[2];
+            t.cx = (Float) o[3]; t.cy = (Float) o[4]; t.sc = (Float) o[5]; t.rot = (Float) o[6];
+            t.sw = (Boolean) o[7];
+            System.arraycopy((float[]) o[8], 0, t.gitter, 0, t.gitter.length);
+            t.verzerrt = (Boolean) o[9];
+            teile.add(t);
+        }
+        sel = Math.min((Integer) s0[1], Math.max(0, teile.size() - 1));
+        striche.clear();
+        striche.addAll((ArrayList<Strich>) s0[2]);
+        invalidate();
+        return true;
+    }
+
     // ---- Radierer
-    private final ArrayList<Object[]> radStapel = new ArrayList<>();
     private float rlx = -1, rly = -1;
 
-    void radierZurueck() {
-        if (radStapel.isEmpty()) return;
-        Object[] o = radStapel.remove(radStapel.size() - 1);
-        Teil t = (Teil) o[0];
-        if (!teile.contains(t)) return;
-        Bitmap alt = (Bitmap) o[1];
-        boolean andere = alt.getWidth() != t.orig.getWidth() || alt.getHeight() != t.orig.getHeight();
-        t.orig = alt;
-        if (o.length > 2) { t.sc = (Float) o[2]; t.cx = (Float) o[3]; t.cy = (Float) o[4]; }
-        if (andere) t.gitterNeu();
-        t.anzeige = anzeigeVon(t);
-        invalidate();
-    }
+    void radierZurueck() { rueckgaengig(); }
 
     /** Kopie des Bildes vom gewaehlten Teil (fuer die Freistellung). */
     Bitmap aktivBild() {
@@ -305,8 +336,7 @@ public class DesignView extends View {
         if (t == null || neu == null) return;
         int W = t.orig.getWidth(), H = t.orig.getHeight();
         if (neu.getWidth() != W || neu.getHeight() != H) neu = Bitmap.createScaledBitmap(neu, W, H, true);
-        radStapel.add(new Object[]{t, t.orig.copy(Bitmap.Config.ARGB_8888, true), t.sc, t.cx, t.cy});
-        if (radStapel.size() > 8) radStapel.remove(0);
+        merke();
         int[] px = new int[W * H];
         neu.getPixels(px, 0, W, 0, 0, W, H);
         int x0 = W, y0 = H, x1 = -1, y1 = -1;
@@ -316,7 +346,7 @@ public class DesignView extends View {
                 if (y < y0) y0 = y; if (y > y1) y1 = y;
             }
         }
-        if (x1 < 0) { radStapel.remove(radStapel.size() - 1); return; }
+        if (x1 < 0) { if (!stand.isEmpty()) stand.remove(stand.size() - 1); return; }
         int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
         Bitmap neuOrig = Bitmap.createBitmap(neu, x0, y0, bw, bh).copy(Bitmap.Config.ARGB_8888, true);
         float k = Math.min((float) W / bw, (float) H / bh);
@@ -335,10 +365,9 @@ public class DesignView extends View {
         inv.mapPoints(q);
         float px = q[0] + t.orig.getWidth() / 2f, py = q[1] + t.orig.getHeight() / 2f;
         if (neu) {
-            radStapel.add(new Object[]{t, t.orig.copy(Bitmap.Config.ARGB_8888, true)});
-            if (radStapel.size() > 8) radStapel.remove(0);
-            if (!t.orig.isMutable()) t.orig = t.orig.copy(Bitmap.Config.ARGB_8888, true);
-            if (t.anzeige == null || !t.anzeige.isMutable()) t.anzeige = t.anzeige == null ? anzeigeVon(t) : t.anzeige.copy(Bitmap.Config.ARGB_8888, true);
+            merke();
+            t.orig = t.orig.copy(Bitmap.Config.ARGB_8888, true);   // das alte Bild bleibt fuer Rueckgaengig unveraendert
+            t.anzeige = anzeigeVon(t);
             if (!t.anzeige.isMutable()) t.anzeige = t.anzeige.copy(Bitmap.Config.ARGB_8888, true);
             rlx = -1;
         }
@@ -362,6 +391,7 @@ public class DesignView extends View {
         this.arm = arm;
         teile.clear();
         geloescht.clear();
+        stand.clear();
         sel = 0;
         if (motiv != null) {
             Teil t = new Teil();
@@ -509,36 +539,29 @@ public class DesignView extends View {
         c.restore();
         Teil t = aktiv();
         if (griffe && verformen && !skizzieren && t != null) {
-            float[] gitter = t.gitter;
+            float[] bb = gitterRahmen(t.gitter);
+            float f = t.sc * ansicht;
             c.save();
             c.translate(t.cx, t.cy); c.rotate(t.rot); c.scale(t.sc, t.sc);
-            rand.setStrokeWidth(Ui.dp(1f) / (t.sc * ansicht));
+            rand.setStrokeWidth(Ui.dp(2f) / (t.sc * ansicht));
             rand.setPathEffect(null);
-            rand.setAlpha(ziehe >= 0 ? 70 : 110);
-            for (int a = 0; a < G; a++) {
-                Path zeile = new Path(), spalte = new Path();
-                for (int b = 0; b < G; b++) {
-                    float zx = gitter[(a * G + b) * 2], zy = gitter[(a * G + b) * 2 + 1];
-                    float sx = gitter[(b * G + a) * 2], sy = gitter[(b * G + a) * 2 + 1];
-                    if (b == 0) { zeile.moveTo(zx, zy); spalte.moveTo(sx, sy); } else { zeile.lineTo(zx, zy); spalte.lineTo(sx, sy); }
+            rand.setColor(0xFFF5C84C);
+            if (dehnenModus) {
+                c.drawRect(bb[0], bb[1], bb[2], bb[3], rand);
+                for (int hx = -1; hx <= 1; hx++) for (int hy = -1; hy <= 1; hy++) {
+                    if (hx == 0 && hy == 0) continue;
+                    float px = hx < 0 ? bb[0] : hx > 0 ? bb[2] : (bb[0] + bb[2]) / 2f, py = hy < 0 ? bb[1] : hy > 0 ? bb[3] : (bb[1] + bb[3]) / 2f;
+                    c.drawCircle(px, py, Ui.dp(8) / f, fuell);
+                    c.drawCircle(px, py, Ui.dp(6) / f, punkt);
                 }
-                c.drawPath(zeile, rand); c.drawPath(spalte, rand);
-            }
-            rand.setAlpha(255);
-            float f = t.sc * ansicht;
-            if (ziehe >= 0) {
-                float rad = 0.22f * Math.max(t.orig.getWidth(), t.orig.getHeight());
+            } else if (ziehe >= 0 && bb0 != null) {
+                float rad = Math.max(Ui.dp(pinsel * 4f) / t.sc, 1.5f * Math.max(bb0[2] - bb0[0], bb0[3] - bb0[1]) / (G - 1f));
                 rand.setAlpha(150);
-                c.drawCircle(gitter[ziehe * 2], gitter[ziehe * 2 + 1], rad, rand);
+                c.drawCircle(sx0, sy0, rad, rand);
                 rand.setAlpha(255);
-                c.drawCircle(gitter[ziehe * 2], gitter[ziehe * 2 + 1], Ui.dp(7) / f, fuell);
-                c.drawCircle(gitter[ziehe * 2], gitter[ziehe * 2 + 1], Ui.dp(5) / f, punkt);
-            } else {
-                for (int i = 0; i < G * G; i++) {
-                    c.drawCircle(gitter[i * 2], gitter[i * 2 + 1], Ui.dp(4.5f) / f, fuell);
-                    c.drawCircle(gitter[i * 2], gitter[i * 2 + 1], Ui.dp(3f) / f, punkt);
-                }
             }
+            rand.setColor(0xFFFFFFFF);
+            rand.setPathEffect(new DashPathEffect(new float[]{Ui.dp(8), Ui.dp(6)}, 0));
             c.restore();
         }
         if (griffe && markieren && aktiv() != null && !markPunkte.isEmpty()) {
@@ -585,7 +608,8 @@ public class DesignView extends View {
     private void ausschneiden() {
         Teil t = aktiv();
         if (t == null || schnitt == null || schnitt.size() < 8) { meld("ZU KURZ \u00B7 TEIL GANZ UMKREISEN"); return; }
-        if (t.verzerrt) { meld("ERST AUSSCHNEIDEN, DANN VERFORMEN"); return; }
+        if (t.verzerrt) { meld("ERST AUSSCHNEIDEN, DANN DEHNEN ODER ZIEHEN"); return; }
+        merke();
         Matrix inv = new Matrix();
         if (!t.matrix().invert(inv)) return;
         int w = t.orig.getWidth(), h = t.orig.getHeight();
@@ -665,6 +689,7 @@ public class DesignView extends View {
 
     /** Weiteres Motiv als eigenes Teil in die Mitte des Fotos legen. */
     void teilHinzu(Bitmap b) {
+        merke();
         Teil t = new Teil();
         t.orig = b.copy(Bitmap.Config.ARGB_8888, true);
         t.anzeige = anzeigeVon(t);
@@ -692,6 +717,7 @@ public class DesignView extends View {
 
     boolean teilLoeschen() {
         if (teile.size() < 2) return false;
+        merke();
         geloescht.add(new Object[]{teile.get(sel), sel});
         teile.remove(sel);
         sel = Math.max(0, sel - 1);
@@ -767,6 +793,7 @@ public class DesignView extends View {
             float x = e.getX(), y = e.getY();
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    merke();
                     aktuell = new Strich(); aktuell.farbe = stiftFarbe; aktuell.breite = Ui.dp(4);
                     aktuell.p.moveTo(x, y); aktuell.p.lineTo(x + 0.1f, y + 0.1f);
                     striche.add(aktuell); lx = x; ly = y; break;
@@ -804,17 +831,26 @@ public class DesignView extends View {
         if (t == null) return false;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                lx = e.getX(); ly = e.getY(); ld = 0; ziehe = -1;
+                lx = e.getX(); ly = e.getY(); ld = 0; ziehe = -1; merkenOffen = true;
                 if (verformen) {
                     Matrix m = t.matrix();
-                    float best = Ui.dp(30) * Ui.dp(30);
-                    for (int i = 0; i < G * G; i++) {
-                        float[] q = {t.gitter[i * 2], t.gitter[i * 2 + 1]};
-                        m.mapPoints(q);
-                        float dd = (q[0] - lx) * (q[0] - lx) + (q[1] - ly) * (q[1] - ly);
-                        if (dd < best) { best = dd; ziehe = i; }
+                    Matrix inv0 = new Matrix();
+                    if (m.invert(inv0)) {
+                        float[] q0 = {lx, ly};
+                        inv0.mapPoints(q0);
+                        float[] bb = gitterRahmen(t.gitter);
+                        if (dehnenModus) {
+                            float best = Ui.dp(56) * Ui.dp(56);
+                            for (int hx = -1; hx <= 1; hx++) for (int hy = -1; hy <= 1; hy++) {
+                                if (hx == 0 && hy == 0) continue;
+                                float[] q = {hx < 0 ? bb[0] : hx > 0 ? bb[2] : (bb[0] + bb[2]) / 2f, hy < 0 ? bb[1] : hy > 0 ? bb[3] : (bb[1] + bb[3]) / 2f};
+                                m.mapPoints(q);
+                                float dd = (q[0] - lx) * (q[0] - lx) + (q[1] - ly) * (q[1] - ly);
+                                if (dd < best) { best = dd; dhx = hx; dhy = hy; ziehe = 0; }
+                            }
+                        } else if (q0[0] >= bb[0] && q0[0] <= bb[2] && q0[1] >= bb[1] && q0[1] <= bb[3]) ziehe = 0;
+                        if (ziehe >= 0) { g0 = t.gitter.clone(); sx0 = q0[0]; sy0 = q0[1]; bb0 = bb; }
                     }
-                    if (ziehe >= 0) { g0 = t.gitter.clone(); sx0 = g0[ziehe * 2]; sy0 = g0[ziehe * 2 + 1]; }
                 }
                 if (ziehe < 0 && teile.size() > 1) {
                     int h = treffer(lx, ly);
@@ -828,6 +864,7 @@ public class DesignView extends View {
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (e.getPointerCount() >= 2) {
+                    lazyMerke();
                     float d = abstand(e), a = winkel(e);
                     float mx = (e.getX(0) + e.getX(1)) / 2f, my = (e.getY(0) + e.getY(1)) / 2f;
                     if (ld > 0) t.sc = Math.max(0.02f, Math.min(20f, t.sc * d / ld));
@@ -838,22 +875,37 @@ public class DesignView extends View {
                     t.cx += mx - lx; t.cy += my - ly;
                     ld = d; la = a; lx = mx; ly = my;
                 } else if (ziehe >= 0) {
+                    lazyMerke();
                     Matrix inv = new Matrix();
                     if (t.matrix().invert(inv)) {
                         float[] q = {e.getX(), e.getY()};
                         inv.mapPoints(q);
                         float dx = q[0] - sx0, dy = q[1] - sy0;
-                        float rad = 0.22f * Math.max(t.orig.getWidth(), t.orig.getHeight());
-                        for (int k = 0; k < G * G; k++) {
-                            float ex = g0[k * 2] - sx0, ey = g0[k * 2 + 1] - sy0;
-                            float tt = (ex * ex + ey * ey) / (rad * rad);
-                            float wgt = (float) Math.exp(-tt);
-                            t.gitter[k * 2] = g0[k * 2] + dx * wgt;
-                            t.gitter[k * 2 + 1] = g0[k * 2 + 1] + dy * wgt;
+                        if (dehnenModus) {
+                            // Rand oder Ecke ziehen: das Teil wird in dieser Richtung gedehnt, die Gegenseite bleibt stehen
+                            float w0 = Math.max(1f, bb0[2] - bb0[0]), h0 = Math.max(1f, bb0[3] - bb0[1]);
+                            float kx = dhx == 0 ? 1f : Math.max(0.1f, Math.min(8f, (dhx > 0 ? w0 + dx : w0 - dx) / w0));
+                            float ky = dhy == 0 ? 1f : Math.max(0.1f, Math.min(8f, (dhy > 0 ? h0 + dy : h0 - dy) / h0));
+                            float ax = dhx > 0 ? bb0[0] : bb0[2], ay = dhy > 0 ? bb0[1] : bb0[3];
+                            for (int k = 0; k < G * G; k++) {
+                                t.gitter[k * 2] = dhx == 0 ? g0[k * 2] : ax + (g0[k * 2] - ax) * kx;
+                                t.gitter[k * 2 + 1] = dhy == 0 ? g0[k * 2 + 1] : ay + (g0[k * 2 + 1] - ay) * ky;
+                            }
+                        } else {
+                            // Ziehen: nur die Stelle unter dem Finger folgt, weiche Kante, weiter weg bleibt alles stehen
+                            float rad = Math.max(Ui.dp(pinsel * 4f) / t.sc, 1.5f * Math.max(bb0[2] - bb0[0], bb0[3] - bb0[1]) / (G - 1f));
+                            for (int k = 0; k < G * G; k++) {
+                                float ex = g0[k * 2] - sx0, ey = g0[k * 2 + 1] - sy0;
+                                float r2 = (ex * ex + ey * ey) / (rad * rad);
+                                float wgt = r2 >= 1f ? 0f : (1f - r2) * (1f - r2);
+                                t.gitter[k * 2] = g0[k * 2] + dx * wgt;
+                                t.gitter[k * 2 + 1] = g0[k * 2 + 1] + dy * wgt;
+                            }
                         }
                         t.verzerrt = true;
                     }
                 } else {
+                    lazyMerke();
                     t.cx += e.getX() - lx; t.cy += e.getY() - ly; lx = e.getX(); ly = e.getY();
                 }
                 break;
