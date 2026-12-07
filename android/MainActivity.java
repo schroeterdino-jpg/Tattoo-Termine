@@ -1010,6 +1010,9 @@ public class MainActivity extends Activity {
         TextView ws = knopf(this, "Tattoo-Werkstatt (Motive zusammenbauen)", 0, LN, EM2, 14);
         ws.setOnClickListener(v -> werkstattOeffnen());
         c.addView(ws, lp(-1, -2, 0, 12, 0, 0));
+        TextView gd = knopf(this, "Gespeicherte Designs", PN, LN, TX, 14);
+        gd.setOnClickListener(v -> designsSeite());
+        c.addView(gd, lp(-1, -2, 0, 12, 0, 0));
         zeige(alsSeite(c), true);
     }
 
@@ -1229,23 +1232,71 @@ public class MainActivity extends Activity {
         });
     }
 
-    void designSpeichernBild(final Bitmap b) {
-        final Runnable los = () -> {
-            final long tid = designTermin;
-            bg.execute(() -> {
-                try {
-                    File f = new File(new File(Store.dir, "fotos"), "d" + Store.neueId() + ".jpg");
-                    try (FileOutputStream o = new FileOutputStream(f)) { flach(b).compress(Bitmap.CompressFormat.JPEG, 92, o); }
-                    fotoEintragen(tid, f, "design");
-                    runOnUiThread(() -> { toast("Beim Termin gespeichert"); if (Store.finde("termine", tid) != null) terminSeite(tid, 0, 0); else tabZeigen(0); });
-                } catch (Throwable t) { runOnUiThread(() -> toast("Speichern ging nicht")); }
-            });
-        };
-        if (designTermin != 0 && Store.finde("termine", designTermin) != null) { los.run(); return; }
-        terminAuswahl(id -> {
-            if (id == 0) { toast("Ohne Termin: bitte „Teilen“ benutzen oder einen Termin wählen"); return; }
-            designTermin = id; los.run();
+    void designSpeichernBild(final Bitmap b) { designAblegen(b); }
+
+    /** Legt das Bild in der App ab (Bibliothek, bei Bedarf auch beim Termin) und bietet gleich WhatsApp an. */
+    void designAblegen(final Bitmap b) {
+        final long tid = designTermin;
+        bg.execute(() -> {
+            try {
+                File dd = new File(Store.dir, "designs"); dd.mkdirs();
+                final long id = Store.neueId();
+                final File f = new File(dd, "d" + id + ".jpg");
+                try (FileOutputStream o = new FileOutputStream(f)) { flach(b).compress(Bitmap.CompressFormat.JPEG, 92, o); }
+                JSONObject o = new JSONObject();
+                o.put("id", id); o.put("datei", f.getName()); o.put("zeit", System.currentTimeMillis());
+                Store.arr("designs").put(o);
+                boolean beiTermin = tid != 0 && Store.finde("termine", tid) != null;
+                if (beiTermin) {
+                    File f2 = new File(new File(Store.dir, "fotos"), "d" + Store.neueId() + ".jpg");
+                    try (FileOutputStream o2 = new FileOutputStream(f2)) { flach(b).compress(Bitmap.CompressFormat.JPEG, 92, o2); }
+                    fotoEintragen(tid, f2, "design");
+                } else Store.save();
+                final boolean bt = beiTermin;
+                runOnUiThread(() -> dialog().setTitle("Gespeichert")
+                        .setMessage(bt ? "Das Design liegt in „Gespeicherte Designs“ und beim Termin." : "Das Design liegt in „Gespeicherte Designs“.")
+                        .setPositiveButton("Per WhatsApp teilen", (d, w) -> teilen(f))
+                        .setNegativeButton("Fertig", null).show());
+            } catch (Throwable t) { runOnUiThread(() -> toast("Speichern ging nicht")); }
         });
+    }
+
+    void designsSeite() {
+        zurueck = () -> { tab = 2; navMarkieren(); tabDesign(); };
+        LinearLayout c = spalte("Bibliothek", "Gespeicherte Designs");
+        List<JSONObject> l = Store.liste("designs");
+        java.util.Collections.reverse(l);
+        if (l.isEmpty()) c.addView(tv(this, "Noch nichts gespeichert. Im Design oder 3D-Körper auf „Speichern“ tippen.", 15, GR, false));
+        LinearLayout reihe = null;
+        for (int i = 0; i < l.size(); i++) {
+            if (i % 3 == 0) { reihe = new LinearLayout(this); c.addView(reihe, lp(-1, -2, 0, 0, 0, 8)); }
+            final JSONObject o = l.get(i);
+            final File f = new File(new File(Store.dir, "designs"), o.optString("datei"));
+            FrameLayout fl = new FrameLayout(this);
+            fl.setBackground(Ui.karte());
+            ImageView iv = new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            fl.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+            bild(iv, f, dp(160));
+            fl.setOnClickListener(v -> designAnsehen(o, f));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(120), 1f);
+            p.setMargins(0, 0, i % 3 == 2 ? 0 : dp(8), 0);
+            reihe.addView(fl, p);
+        }
+        zeige(alsSeite(c), true);
+    }
+
+    void designAnsehen(final JSONObject o, final File f) {
+        ImageView iv = new ImageView(this);
+        iv.setAdjustViewBounds(true);
+        iv.setPadding(dp(12), dp(12), dp(12), 0);
+        bild(iv, f, dp(700));
+        dialog().setTitle(fmt("d. MMM yyyy, HH:mm", o.optLong("zeit"))).setView(iv)
+                .setPositiveButton("Per WhatsApp teilen", (d, w) -> teilen(f))
+                .setNeutralButton("Löschen", (d, w) -> {
+                    f.delete(); Store.entferne("designs", o.optLong("id")); Store.save(); designsSeite();
+                })
+                .setNegativeButton("Schließen", null).show();
     }
 
     void werkstattOeffnen() {
@@ -1427,25 +1478,7 @@ public class MainActivity extends Activity {
         return o;
     }
 
-    void designSpeichern(final DesignView dv) {
-        final Runnable los = () -> {
-            final Bitmap b = dv.rendern();
-            final long tid = designTermin;
-            bg.execute(() -> {
-                try {
-                    File f = new File(new File(Store.dir, "fotos"), "d" + Store.neueId() + ".jpg");
-                    try (FileOutputStream o = new FileOutputStream(f)) { flach(b).compress(Bitmap.CompressFormat.JPEG, 92, o); }
-                    fotoEintragen(tid, f, "design");
-                    runOnUiThread(() -> { toast("Beim Termin gespeichert"); if (Store.finde("termine", tid) != null) terminSeite(tid, 0, 0); else tabZeigen(0); });
-                } catch (Throwable t) { runOnUiThread(() -> toast("Speichern ging nicht")); }
-            });
-        };
-        if (designTermin != 0 && Store.finde("termine", designTermin) != null) { los.run(); return; }
-        terminAuswahl(id -> {
-            if (id == 0) { toast("Ohne Termin: bitte „Teilen“ benutzen oder einen Termin wählen"); return; }
-            designTermin = id; los.run();
-        });
-    }
+    void designSpeichern(final DesignView dv) { designAblegen(dv.rendern()); }
 
     // ------------------------------------------------------------------ Mehr
 

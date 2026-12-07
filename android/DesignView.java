@@ -113,11 +113,29 @@ public class DesignView extends View {
         int w = src.getWidth(), h = src.getHeight();
         int[] px = new int[w * h];
         src.getPixels(px, 0, w, 0, 0, w, h);
+        // Papierfarbe aus dem Bildrand schaetzen (sonst reines Weiss)
+        long sr = 0, sg = 0, sb = 0; int n = 0;
+        int rand = Math.max(1, Math.min(w, h) / 100);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            if (x >= rand && x < w - rand && y >= rand && y < h - rand) { x = Math.max(x, w - rand - 1); continue; }
+            int p = px[y * w + x];
+            if ((p >>> 24) < 200) continue;
+            sr += (p >> 16) & 255; sg += (p >> 8) & 255; sb += p & 255; n++;
+        }
+        float br = 255, bgn = 255, bb = 255;
+        if (n > 0) {
+            float r = sr / (float) n, g = sg / (float) n, b2 = sb / (float) n;
+            if (0.299f * r + 0.587f * g + 0.114f * b2 > 175) { br = r; bgn = g; bb = b2; }
+        }
+        float bl = 0.299f * br + 0.587f * bgn + 0.114f * bb;
         for (int i = 0; i < px.length; i++) {
             int p = px[i];
             int a = p >>> 24, r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
             float lum = 0.299f * r + 0.587f * g + 0.114f * b;
-            float k = lum >= 245 ? 0f : (lum <= 195 ? 1f : (245 - lum) / 50f);
+            float dl = bl - lum;
+            float dc = (Math.abs(r - br) + Math.abs(g - bgn) + Math.abs(b - bb)) / 2.2f;
+            float k = (Math.max(dl, dc) - 14f) / 46f;
+            k = k < 0 ? 0 : (k > 1 ? 1 : k);
             px[i] = (((int) (a * k)) << 24) | (p & 0xFFFFFF);
         }
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
