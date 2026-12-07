@@ -23,7 +23,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     interface Meldung { void los(String s); }
 
     // Ansicht
-    volatile float yaw = 0, pitch = 0, dist = 4.6f;
+    volatile float yaw = 0, pitch = 0, dist = 4.6f, manX = 0, manY = 0;
     volatile boolean tattooModus = false;
     volatile int hautton = 0;
     volatile float deckkraft = 0.85f;
@@ -32,7 +32,8 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     volatile boolean warpModus = false;
     volatile float pinsel = 0.05f;
     private Bitmap maske;
-    private final java.util.ArrayList<Bitmap> rueck = new java.util.ArrayList<>();
+    private final java.util.ArrayList<Object[]> undo = new java.util.ArrayList<>();
+    private boolean merkenOffen = false;
     Meldung meldung;
 
     // Koerper
@@ -130,7 +131,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
 
     void motivSetzen(Bitmap b) {
         synchronized (this) {
-            if (maske != null && b != null && (maske.getWidth() != b.getWidth() || maske.getHeight() != b.getHeight())) { maske = null; rueck.clear(); }
+            if (maske != null && b != null && (maske.getWidth() != b.getWidth() || maske.getHeight() != b.getHeight())) { maske = null; undo.clear(); }
             motivBmp = b; texNeu = true;
         }
         requestRender();
@@ -138,7 +139,20 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
 
     void setHautton(int h) { hautton = ((h % HAUT.length) + HAUT.length) % HAUT.length; requestRender(); }
 
-    void setZoom(int p) { dist = 7f - p / 100f * 5.4f; requestRender(); }
+    void setZoom(int p) {
+        dist = 7f - p / 100f * 5.4f;
+        float f = p / 100f;
+        if (hat) {
+            // Kamera wandert beim Zoomen zum Tattoo
+            float[] m = new float[16], v = new float[4];
+            Matrix.setIdentityM(m, 0);
+            Matrix.rotateM(m, 0, pitch, 1, 0, 0);
+            Matrix.rotateM(m, 0, yaw, 0, 1, 0);
+            Matrix.multiplyMV(v, 0, m, 0, new float[]{ort[0], ort[1], ort[2], 1f}, 0);
+            manX = -f * v[0]; manY = -f * v[1];
+        } else { manX = 0; manY = 0; }
+        requestRender();
+    }
 
     void setDeckkraft(float d) { deckkraft = d; requestRender(); }
 
@@ -150,6 +164,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
         float asp = (float) breite / Math.max(1, hoehe);
         Matrix.perspectiveM(proj, 0, 30f, asp, 0.1f, 20f);
         Matrix.setIdentityM(view, 0);
+        Matrix.translateM(view, 0, manX, manY, 0);
         Matrix.translateM(view, 0, 0, 0, -dist);
         Matrix.rotateM(view, 0, pitch, 1, 0, 0);
         Matrix.rotateM(view, 0, yaw, 0, 1, 0);
@@ -215,15 +230,31 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
         requestRender();
     }
 
-    void radierZurueck() {
-        if (warpModus) { warpZurueck(); return; }
-        synchronized (this) {
-            if (rueck.isEmpty()) return;
-            maske = rueck.remove(rueck.size() - 1);
-            texNeu = true;
-        }
+    /** Merkt den aktuellen Stand fuer "Rueckgaengig". */
+    private void merke(boolean mitMaske) {
+        Bitmap mk = null;
+        synchronized (this) { if (mitMaske && maske != null) mk = maske.copy(Bitmap.Config.ALPHA_8, true); }
+        undo.add(new Object[]{ort.clone(), groesse, winkel, seitenv, wx.clone(), wy.clone(), warpAktiv, mk, mitMaske});
+        if (undo.size() > 25) undo.remove(0);
+    }
+
+    private void lazyMerke() { if (merkenOffen) { merkenOffen = false; merke(false); } }
+
+    void rueckgaengig() {
+        if (undo.isEmpty()) { if (meldung != null) meldung.los("NICHTS ZUM RÜCKGÄNGIG MACHEN"); return; }
+        Object[] a = undo.remove(undo.size() - 1);
+        float[] o = (float[]) a[0];
+        System.arraycopy(o, 0, ort, 0, 3);
+        groesse = (Float) a[1]; winkel = (Float) a[2]; seitenv = (Float) a[3];
+        System.arraycopy((float[]) a[4], 0, wx, 0, GN * GN);
+        System.arraycopy((float[]) a[5], 0, wy, 0, GN * GN);
+        warpAktiv = (Boolean) a[6];
+        warpNeu = true;
+        if ((Boolean) a[8]) { synchronized (this) { maske = (Bitmap) a[7]; texNeu = true; } }
         requestRender();
     }
+
+    void radierZurueck() { rueckgaengig(); }
 
     private float[] texKoord(float[] h) {
         double w = Math.toRadians(winkel);
@@ -245,10 +276,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
             if (motivBmp == null) return;
             int W = motivBmp.getWidth(), H = motivBmp.getHeight();
             if (maske == null || maske.getWidth() != W || maske.getHeight() != H) maske = Bitmap.createBitmap(W, H, Bitmap.Config.ALPHA_8);
-            if (neuerStrich) {
-                rueck.add(maske.copy(Bitmap.Config.ALPHA_8, true));
-                if (rueck.size() > 12) rueck.remove(0);
-            }
+            if (neuerStrich) { synchronized (this) { } merke(true); }
             android.graphics.Canvas cv = new android.graphics.Canvas(maske);
             android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
             p.setColor(0xFF000000);
@@ -274,7 +302,6 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     // ------------------------------------------------------------------ Ziehen (einzelne Stellen verformen)
     private static final int GN = 64;
     private final float[] wx = new float[GN * GN], wy = new float[GN * GN];
-    private final java.util.ArrayList<float[]> wStapel = new java.util.ArrayList<>();
     private volatile boolean warpNeu = false, warpAktiv = false;
     private int warpTex = 0;
     private float wlx = -1, wly = -1;
@@ -282,15 +309,6 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     void warpModus(boolean an) {
         warpModus = an && hat;
         if (warpModus) { tattooModus = false; radieren = false; dehnen = false; }
-        requestRender();
-    }
-
-    private void warpZurueck() {
-        if (wStapel.isEmpty()) return;
-        float[] a = wStapel.remove(wStapel.size() - 1);
-        System.arraycopy(a, 0, wx, 0, GN * GN);
-        System.arraycopy(a, GN * GN, wy, 0, GN * GN);
-        warpNeu = true;
         requestRender();
     }
 
@@ -302,11 +320,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
                 if (h != null) {
                     float[] t = texKoord(h);
                     wlx = t[0]; wly = t[1];
-                    float[] sich = new float[2 * GN * GN];
-                    System.arraycopy(wx, 0, sich, 0, GN * GN);
-                    System.arraycopy(wy, 0, sich, GN * GN, GN * GN);
-                    wStapel.add(sich);
-                    if (wStapel.size() > 15) wStapel.remove(0);
+                    merkenOffen = true;
                 }
                 break;
             }
@@ -315,6 +329,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
                 float[] h = treffer(e.getX(), e.getY());
                 if (h == null) { wlx = -1; break; }
                 float[] t = texKoord(h);
+                lazyMerke();
                 float dx = t[0] - wlx, dy = t[1] - wly;
                 float W = groesse, Hh = groesse * seitenv;
                 float R = Math.max(0.03f, pinsel * 3f);
@@ -388,12 +403,13 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
                     for (int i = 0; i < 3; i++) w[i] = ort[i] + rw[i] * hx * W / 2f + uw[i] * hy * Hh / 2f;
                     float[] sp = schirm(w);
                     float dd = (sp[0] - lx) * (sp[0] - lx) + (sp[1] - ly) * (sp[1] - ly);
-                    if (dd < best) { best = dd; dhx = hx; dhy = hy; dAktiv = true; }
+                    if (dd < best) { best = dd; dhx = hx; dhy = hy; dAktiv = true; merkenOffen = true; }
                 }
                 break;
             }
             case MotionEvent.ACTION_MOVE: {
                 if (!dAktiv || e.getPointerCount() >= 2) break;
+                lazyMerke();
                 float dx = e.getX() - lx, dy = e.getY() - ly;
                 lx = e.getX(); ly = e.getY();
                 float[] o0 = schirm(ort);
@@ -446,32 +462,40 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     boolean hatTattoo() { return hat; }
 
     // ------------------------------------------------------------------ Beruehrung
-    private float lx, ly, ld, la;
+    private float lx, ly, ld, la, pcx, pcy;
     private float offX, offY, offZ;
     private boolean ziehen = false;
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-        if (dehnen && hat) { dehnenTouch(e); requestRender(); return true; }
-        if (warpModus && hat) { warpTouch(e); requestRender(); return true; }
+        if ((dehnen || warpModus) && hat && e.getPointerCount() < 2 && e.getActionMasked() != MotionEvent.ACTION_POINTER_UP) {
+            if (dehnen) dehnenTouch(e); else warpTouch(e);
+            requestRender();
+            return true;
+        }
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 lx = e.getX(); ly = e.getY(); ld = 0; ziehen = false;
                 if (radieren && hat) { lastTx = -1; radiere(lx, ly, true); }
                 if (tattooModus && hat) {
                     float[] h = treffer(lx, ly);
-                    if (h != null) { offX = ort[0] - h[0]; offY = ort[1] - h[1]; offZ = ort[2] - h[2]; ziehen = true; }
+                    if (h != null) { merkenOffen = true; offX = ort[0] - h[0]; offY = ort[1] - h[1]; offZ = ort[2] - h[2]; ziehen = true; }
                 }
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
-                ziehen = false;
-                if (e.getPointerCount() == 2) { ld = abstand(e); la = ang(e); }
+                ziehen = false; dAktiv = false; wlx = -1;
+                if (e.getPointerCount() == 2) {
+                    ld = abstand(e); la = ang(e);
+                    pcx = (e.getX(0) + e.getX(1)) / 2f; pcy = (e.getY(0) + e.getY(1)) / 2f;
+                    if (tattooModus && hat) merkenOffen = true;
+                }
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (e.getPointerCount() >= 2) {
                     float d = abstand(e), a = ang(e);
                     if (ld > 0) {
                         if (tattooModus) {
+                            lazyMerke();
                             groesse = Math.max(0.05f, Math.min(2.0f, groesse * d / ld));
                             float da = a - la;
                             while (da > 180) da -= 360;
@@ -479,6 +503,11 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
                             winkel -= da;
                         } else {
                             dist = Math.max(1.6f, Math.min(7f, dist * ld / d));
+                            float cx2 = (e.getX(0) + e.getX(1)) / 2f, cy2 = (e.getY(0) + e.getY(1)) / 2f;
+                            float upp = dist * 0.5359f / Math.max(1, hoehe);
+                            manX = Math.max(-3f, Math.min(3f, manX + (cx2 - pcx) * upp));
+                            manY = Math.max(-3f, Math.min(3f, manY - (cy2 - pcy) * upp));
+                            pcx = cx2; pcy = cy2;
                         }
                     }
                     ld = d; la = a;
@@ -489,6 +518,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
                         float[] h = treffer(e.getX(), e.getY());
                         if (h != null) {
                             if (!ziehen) { offX = ort[0] - h[0]; offY = ort[1] - h[1]; offZ = ort[2] - h[2]; ziehen = true; }
+                            lazyMerke();
                             ort[0] = h[0] + offX; ort[1] = h[1] + offY; ort[2] = h[2] + offZ;
                         } else ziehen = false;
                     }
