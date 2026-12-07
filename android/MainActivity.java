@@ -1150,12 +1150,13 @@ public class MainActivity extends Activity {
 
     /** Schriftzug: Text eintippen, Schrift wählen, als Teil ins Design legen. */
     void schriftzugDialog(final DesignView dv) {
-        final String[] namen = {"Block", "Schreibschrift", "Serife fett", "Kursiv", "Schmal", "Handschrift", "Schreibmaschine"};
-        final Typeface[] tf = {
-                Typeface.create("sans-serif-black", Typeface.NORMAL), Typeface.create("cursive", Typeface.NORMAL),
-                Typeface.create("serif", Typeface.BOLD), Typeface.create("serif", Typeface.ITALIC),
-                Typeface.create("sans-serif-condensed", Typeface.BOLD), Typeface.create("casual", Typeface.NORMAL),
-                Typeface.MONOSPACE};
+        final String[] namen = {"Block", "Gothic", "Fraktur", "Schreibschrift", "Schwung", "Marker", "Schmal", "Römisch", "Western", "Serife", "Schreibmaschine"};
+        final String[] datei = {null, "schrift_gothic.ttf", "schrift_fraktur.ttf", "schrift_pinyon.ttf", "schrift_schwung.ttf", "schrift_marker.ttf", "schrift_schmal.ttf", "schrift_roemisch.ttf", "schrift_western.ttf", "schrift_serife.ttf", null};
+        final Typeface[] tf = new Typeface[namen.length];
+        for (int i = 0; i < namen.length; i++) {
+            try { tf[i] = datei[i] != null ? Typeface.createFromAsset(getAssets(), datei[i]) : (i == 0 ? Typeface.create("sans-serif-black", Typeface.NORMAL) : Typeface.MONOSPACE); }
+            catch (Throwable t) { tf[i] = Typeface.DEFAULT_BOLD; }
+        }
         final int[] wahl = {0};
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -1180,7 +1181,9 @@ public class MainActivity extends Activity {
             reihe.addView(c, weight(1f, -2, 3));
         }
         schalter(chips[0], true);
-        dialog().setTitle("Schriftzug").setView(box)
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        dialog().setTitle("Schriftzug").setView(sv)
                 .setPositiveButton("Einfügen", (d, w) -> {
                     String t = text.getText().toString().trim();
                     if (t.isEmpty()) { toast("Erst einen Text eintippen"); return; }
