@@ -1148,6 +1148,8 @@ public class MainActivity extends Activity {
         final TextView bw = knopf(this, "Weiß ausblenden", EM, 0, TX, 13);
         final TextView bs = knopf(this, "Dehnen", PN, LN, TX, 13);
         final TextView bzi = knopf(this, "Ziehen", PN, LN, TX, 13);
+        final TextView bru = knopf(this, "Rückgängig", PN, LN, EM2, 13);
+        bru.setOnClickListener(v -> kv.rueckgaengig());
         final TextView br = knopf(this, "Radieren", PN, LN, TX, 13);
         final TextView bz = knopf(this, "Strich zurück", PN, LN, GR, 13);
         final String H_RAD = "MIT DEM FINGER ÜBER DAS TATTOO WISCHEN · ZWEI FINGER ZOOMEN";
@@ -1227,7 +1229,7 @@ public class MainActivity extends Activity {
         z1.addView(bd, weight(1f, -2, 3)); z1.addView(bt, weight(1f, -2, 3)); z1.addView(br, weight(1f, -2, 3));
         reg.addView(z1, lp(-1, -2, 0, 8, 0, 0));
         LinearLayout z1b = new LinearLayout(this);
-        z1b.addView(bs, weight(1f, -2, 3)); z1b.addView(bzi, weight(1f, -2, 3));
+        z1b.addView(bs, weight(1f, -2, 3)); z1b.addView(bzi, weight(1f, -2, 3)); z1b.addView(bru, weight(1.3f, -2, 3));
         reg.addView(z1b, lp(-1, -2, 0, 6, 0, 0));
         reg.addView(bw, lp(-1, -2, 3, 6, 3, 0));
         reg.addView(pz, lp(-1, -2, 0, 6, 0, 0));
