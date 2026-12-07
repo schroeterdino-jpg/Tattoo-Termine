@@ -27,6 +27,10 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     volatile boolean tattooModus = false;
     volatile int hautton = 0;
     volatile float deckkraft = 0.85f;
+    volatile boolean radieren = false;
+    volatile float pinsel = 0.05f;
+    private Bitmap maske;
+    private final java.util.ArrayList<Bitmap> rueck = new java.util.ArrayList<>();
     Meldung meldung;
 
     // Koerper
@@ -115,7 +119,10 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     }
 
     void motivSetzen(Bitmap b) {
-        synchronized (this) { motivBmp = b; texNeu = true; }
+        synchronized (this) {
+            if (maske != null && b != null && (maske.getWidth() != b.getWidth() || maske.getHeight() != b.getHeight())) { maske = null; rueck.clear(); }
+            motivBmp = b; texNeu = true;
+        }
         requestRender();
     }
 
@@ -189,7 +196,63 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     }
 
     // ------------------------------------------------------------------ Tattoo-Modus
+    void radieren(boolean an) {
+        radieren = an;
+        if (an) tattooModus = false;
+        requestRender();
+    }
+
+    void radierZurueck() {
+        synchronized (this) {
+            if (rueck.isEmpty()) return;
+            maske = rueck.remove(rueck.size() - 1);
+            texNeu = true;
+        }
+        requestRender();
+    }
+
+    private float[] texKoord(float[] h) {
+        double w = Math.toRadians(winkel);
+        float c = (float) Math.cos(w), s = (float) Math.sin(w);
+        float sz = groesse, sh = groesse * seitenv;
+        float px = h[0] - ort[0], py = h[1] - ort[1], pz = h[2] - ort[2];
+        float rx = (baseR[0] * c + baseU[0] * s) / sz, ry = (baseR[1] * c + baseU[1] * s) / sz, rz = (baseR[2] * c + baseU[2] * s) / sz;
+        float ux = (-baseR[0] * s + baseU[0] * c) / sh, uy = (-baseR[1] * s + baseU[1] * c) / sh, uz = (-baseR[2] * s + baseU[2] * c) / sh;
+        return new float[]{px * rx + py * ry + pz * rz + 0.5f, 0.5f - (px * ux + py * uy + pz * uz)};
+    }
+
+    private float lastTx = -1, lastTy = -1;
+
+    private void radiere(float sx, float sy, boolean neuerStrich) {
+        float[] h = treffer(sx, sy);
+        if (h == null) { lastTx = -1; return; }
+        float[] t = texKoord(h);
+        synchronized (this) {
+            if (motivBmp == null) return;
+            int W = motivBmp.getWidth(), H = motivBmp.getHeight();
+            if (maske == null || maske.getWidth() != W || maske.getHeight() != H) maske = Bitmap.createBitmap(W, H, Bitmap.Config.ALPHA_8);
+            if (neuerStrich) {
+                rueck.add(maske.copy(Bitmap.Config.ALPHA_8, true));
+                if (rueck.size() > 12) rueck.remove(0);
+            }
+            android.graphics.Canvas cv = new android.graphics.Canvas(maske);
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            p.setColor(0xFF000000);
+            float r = Math.max(1.5f, pinsel / groesse * W);
+            float x = t[0] * W, y = t[1] * H;
+            if (lastTx >= 0 && !neuerStrich) {
+                float x0 = lastTx * W, y0 = lastTy * H;
+                float dist = (float) Math.hypot(x - x0, y - y0);
+                int n = Math.max(1, (int) (dist / (r * 0.5f)));
+                for (int i = 1; i <= n; i++) cv.drawCircle(x0 + (x - x0) * i / n, y0 + (y - y0) * i / n, r, p);
+            } else cv.drawCircle(x, y, r, p);
+            lastTx = t[0]; lastTy = t[1];
+            texNeu = true;
+        }
+    }
+
     void modus(boolean tattoo) {
+        radieren = false;
         tattooModus = tattoo;
         if (tattoo) {
             kameraAchsen(baseR, baseU, vor);
@@ -216,6 +279,7 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 lx = e.getX(); ly = e.getY(); ld = 0; ziehen = false;
+                if (radieren && hat) { lastTx = -1; radiere(lx, ly, true); }
                 if (tattooModus && hat) {
                     float[] h = treffer(lx, ly);
                     if (h != null) { offX = ort[0] - h[0]; offY = ort[1] - h[1]; offZ = ort[2] - h[2]; ziehen = true; }
@@ -240,6 +304,8 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
                         }
                     }
                     ld = d; la = a;
+                } else if (radieren) {
+                    if (hat) radiere(e.getX(), e.getY(), false);
                 } else if (tattooModus) {
                     if (hat) {
                         float[] h = treffer(e.getX(), e.getY());
@@ -311,7 +377,16 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
 
     private void texHochladen() {
         Bitmap b;
-        synchronized (this) { b = motivBmp; texNeu = false; }
+        synchronized (this) {
+            b = motivBmp; texNeu = false;
+            if (b != null && maske != null) {
+                Bitmap m = b.copy(Bitmap.Config.ARGB_8888, true);
+                android.graphics.Paint pp = new android.graphics.Paint();
+                pp.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT));
+                new android.graphics.Canvas(m).drawBitmap(maske, 0, 0, pp);
+                b = m;
+            }
+        }
         if (b == null) return;
         int[] t = new int[1];
         if (tex != 0) { t[0] = tex; GLES20.glDeleteTextures(1, t, 0); }
