@@ -1087,6 +1087,7 @@ public class MainActivity extends Activity {
     void koerperBauen(final Bitmap motivRoh) {
         final KoerperView kv = new KoerperView(this);
         final boolean[] mann = {true};
+        final boolean[] nurArm = {false};
         final boolean[] weissAn = {true};
         final int[] haut = {0};
         final int[] seite = {0};
@@ -1244,14 +1245,26 @@ public class MainActivity extends Activity {
         as.setOnClickListener(v -> { seite[0] = 1 - seite[0]; kv.ansicht(seite[0] == 0 ? 90 : -90, 0); });
         ag.setOnClickListener(v -> {
             mann[0] = !mann[0];
-            kv.koerperLaden(mann[0]);
+            kv.koerperLaden(mann[0], nurArm[0]);
             ag.setText(mann[0] ? "FRAU" : "MANN");
         });
         ahh.setOnClickListener(v -> { haut[0]++; kv.setHautton(haut[0]); });
+        final TextView aarm = knopf(this, "Nur Unterarm (drehbar)", PN, LN, EM2, 13);
+        aarm.setOnClickListener(v -> {
+            nurArm[0] = !nurArm[0];
+            if (kv.hatTattoo()) { kv.platzierungLoeschen(); toast("Tattoo bitte neu setzen"); }
+            kv.platzierungLoeschen();
+            kv.koerperLaden(mann[0], nurArm[0]);
+            aarm.setText(nurArm[0] ? "ZURÜCK ZUM GANZEN KÖRPER" : "NUR UNTERARM (DREHBAR)");
+            schalter(aarm, nurArm[0]);
+            bd.performClick();
+            hinweis.setText(nurArm[0] ? "ARM · FINGER ZUM DREHEN, SO SIEHST DU INNENSEITE UND AUSSENSEITE" : H_DREH);
+        });
         LinearLayout z2 = new LinearLayout(this);
         z2.addView(av, weight(1f, -2, 3)); z2.addView(ah, weight(1f, -2, 3)); z2.addView(as, weight(1f, -2, 3));
         z2.addView(ag, weight(1f, -2, 3)); z2.addView(ahh, weight(1.2f, -2, 3));
         reg.addView(z2, lp(-1, -2, 0, 8, 0, 0));
+        reg.addView(aarm, lp(-1, -2, 0, 8, 0, 0));
 
         LinearLayout az = new LinearLayout(this);
         TextView sp1 = knopf(this, "Speichern", EM, 0, TX, 16);

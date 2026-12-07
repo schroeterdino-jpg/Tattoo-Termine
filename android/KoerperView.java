@@ -106,8 +106,22 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
     }
 
     // ------------------------------------------------------------------ Daten
-    boolean koerperLaden(boolean mann) {
-        try (InputStream in = getContext().getAssets().open(mann ? "koerper_mann.bin" : "koerper_frau.bin")) {
+    boolean koerperLaden(boolean mann) { return koerperLaden(mann, false); }
+
+    /** Tattoo-Platzierung, Verformung und Radierer zuruecksetzen (beim Wechsel zwischen Koerper und Arm). */
+    void platzierungLoeschen() {
+        hat = false; tattooModus = false; radieren = false; dehnen = false; warpModus = false;
+        java.util.Arrays.fill(wx, 0f); java.util.Arrays.fill(wy, 0f);
+        warpAktiv = false; warpNeu = true;
+        undo.clear();
+        synchronized (this) { maske = null; texNeu = true; }
+        manX = 0; manY = 0; yaw = 0; pitch = 0;
+        requestRender();
+    }
+
+    boolean koerperLaden(boolean mann, boolean arm) {
+        String datei = (arm ? "koerper_arm_" : "koerper_") + (mann ? "mann.bin" : "frau.bin");
+        try (InputStream in = getContext().getAssets().open(datei)) {
             byte[] roh = new byte[in.available() > 0 ? in.available() : 600000];
             int n = 0, r;
             while ((r = in.read(roh, n, roh.length - n)) > 0) {
