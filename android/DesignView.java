@@ -45,6 +45,8 @@ public class DesignView extends View {
     }
 
     Bitmap arm;
+    Bitmap armOrig;
+    float armWinkel = 0f;
     boolean radieren = false;
     boolean markieren = false;
     int markFarbe = 1;
@@ -126,6 +128,53 @@ public class DesignView extends View {
             px[i] = (p & 0xFF000000) | (g << 16) | (g << 8) | g;
         }
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+    }
+
+    /** Dreht das Hintergrundbild (Arm, Bein …) auf den gegebenen Winkel; das Motiv bleibt stehen. */
+    void armDrehen(float winkel) {
+        if (armOrig == null) return;
+        armWinkel = ((winkel % 360f) + 360f) % 360f;
+        if (armWinkel == 0f) arm = armOrig;
+        else {
+            double a = Math.toRadians(armWinkel);
+            float cs = (float) Math.abs(Math.cos(a)), sn = (float) Math.abs(Math.sin(a));
+            int w = armOrig.getWidth(), h = armOrig.getHeight();
+            int nw = Math.round(w * cs + h * sn), nh = Math.round(w * sn + h * cs);
+            Bitmap o = Bitmap.createBitmap(nw, nh, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(o);
+            c.drawColor(0xFF2A2724);
+            Matrix m = new Matrix();
+            m.postTranslate(-w / 2f, -h / 2f);
+            m.postRotate(armWinkel);
+            m.postTranslate(nw / 2f, nh / 2f);
+            Paint pt = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+            c.drawBitmap(armOrig, m, pt);
+            arm = o;
+        }
+        int w = getWidth(), h = getHeight();
+        if (w > 0 && h > 0) {
+            float sc = Math.min((float) w / arm.getWidth(), (float) h / arm.getHeight());
+            float aw = arm.getWidth() * sc, ah = arm.getHeight() * sc;
+            bildR.set((w - aw) / 2f, (h - ah) / 2f, (w + aw) / 2f, (h + ah) / 2f);
+        }
+        invalidate();
+    }
+
+    /** Hell und Dunkel des gewaehlten Motivs tauschen (weisse Linien werden schwarz). */
+    void umkehren() {
+        Teil t = aktiv();
+        if (t == null) return;
+        merke();
+        int w = t.orig.getWidth(), h = t.orig.getHeight();
+        int[] px = new int[w * h];
+        t.orig.getPixels(px, 0, w, 0, 0, w, h);
+        for (int i = 0; i < px.length; i++) {
+            int p = px[i];
+            px[i] = (p & 0xFF000000) | (0xFFFFFF - (p & 0xFFFFFF));
+        }
+        t.orig = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+        t.anzeige = anzeigeVon(t);
+        invalidate();
     }
 
     /** Gewaehltes Teil zwischen Farbe und Schwarz-Weiss umschalten. */
@@ -407,6 +456,8 @@ public class DesignView extends View {
 
     void setzen(Bitmap arm, Bitmap motiv) {
         this.arm = arm;
+        this.armOrig = arm;
+        this.armWinkel = 0f;
         teile.clear();
         geloescht.clear();
         stand.clear();
