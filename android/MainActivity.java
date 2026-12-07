@@ -1126,6 +1126,19 @@ public class MainActivity extends Activity {
             public void onStopTrackingTouch(SeekBar s2) { }
         });
         reg.addView(dz, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout zz = new LinearLayout(this);
+        zz.setGravity(Gravity.CENTER_VERTICAL);
+        zz.addView(tv(this, "ZOOM", 11, GR, true), lp(-2, -2, 0, 0, 38, 0));
+        SeekBar zs = new SeekBar(this);
+        zs.setMax(100); zs.setProgress(44);
+        zs.setProgressTintList(ColorStateList.valueOf(EM)); zs.setThumbTintList(ColorStateList.valueOf(TX));
+        zs.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s2, int p, boolean u) { if (u) kv.setZoom(p); }
+            public void onStartTrackingTouch(SeekBar s2) { }
+            public void onStopTrackingTouch(SeekBar s2) { }
+        });
+        zz.addView(zs, new LinearLayout.LayoutParams(0, -2, 1f));
+        reg.addView(zz, new LinearLayout.LayoutParams(-1, -2));
 
         final TextView bd = knopf(this, "Drehen", EM, 0, TX, 13);
         final TextView bt = knopf(this, "Tattoo setzen", PN, LN, TX, 13);
