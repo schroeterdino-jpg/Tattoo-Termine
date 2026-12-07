@@ -124,7 +124,11 @@ public class DesignView extends View {
         Object[] o = radStapel.remove(radStapel.size() - 1);
         Teil t = (Teil) o[0];
         if (!teile.contains(t)) return;
-        t.orig = (Bitmap) o[1];
+        Bitmap alt = (Bitmap) o[1];
+        boolean andere = alt.getWidth() != t.orig.getWidth() || alt.getHeight() != t.orig.getHeight();
+        t.orig = alt;
+        if (o.length > 2) { t.sc = (Float) o[2]; t.cx = (Float) o[3]; t.cy = (Float) o[4]; }
+        if (andere) t.gitterNeu();
         t.anzeige = anzeigeVon(t);
         invalidate();
     }
@@ -135,15 +139,31 @@ public class DesignView extends View {
         return t == null ? null : t.orig.copy(Bitmap.Config.ARGB_8888, true);
     }
 
-    /** Ersetzt das Bild des gewaehlten Teils (z. B. freigestellt); "Strich zurueck" holt das alte wieder. */
+    /** Ersetzt das Bild des gewaehlten Teils (z. B. freigestellt), schneidet auf das Motiv zu und macht es so gross wie vorher das ganze Bild. */
     void aktivErsetzen(Bitmap neu) {
         Teil t = aktiv();
         if (t == null || neu == null) return;
-        if (neu.getWidth() != t.orig.getWidth() || neu.getHeight() != t.orig.getHeight())
-            neu = Bitmap.createScaledBitmap(neu, t.orig.getWidth(), t.orig.getHeight(), true);
-        radStapel.add(new Object[]{t, t.orig.copy(Bitmap.Config.ARGB_8888, true)});
+        int W = t.orig.getWidth(), H = t.orig.getHeight();
+        if (neu.getWidth() != W || neu.getHeight() != H) neu = Bitmap.createScaledBitmap(neu, W, H, true);
+        radStapel.add(new Object[]{t, t.orig.copy(Bitmap.Config.ARGB_8888, true), t.sc, t.cx, t.cy});
         if (radStapel.size() > 8) radStapel.remove(0);
-        t.orig = neu.copy(Bitmap.Config.ARGB_8888, true);
+        int[] px = new int[W * H];
+        neu.getPixels(px, 0, W, 0, 0, W, H);
+        int x0 = W, y0 = H, x1 = -1, y1 = -1;
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+            if ((px[y * W + x] >>> 24) > 24) {
+                if (x < x0) x0 = x; if (x > x1) x1 = x;
+                if (y < y0) y0 = y; if (y > y1) y1 = y;
+            }
+        }
+        if (x1 < 0) { radStapel.remove(radStapel.size() - 1); return; }
+        int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+        Bitmap neuOrig = Bitmap.createBitmap(neu, x0, y0, bw, bh).copy(Bitmap.Config.ARGB_8888, true);
+        float k = Math.min((float) W / bw, (float) H / bh);
+        k = Math.max(1f, Math.min(8f, k));
+        t.orig = neuOrig;
+        t.sc = t.sc * k;
+        t.gitterNeu();
         t.anzeige = anzeigeVon(t);
         invalidate();
     }
@@ -480,6 +500,18 @@ public class DesignView extends View {
 
     private void meld(String s) { if (rueck != null) rueck.los(s); }
 
+    private int trefferRahmen(float x, float y) {
+        for (int i = teile.size() - 1; i >= 0; i--) {
+            Teil t = teile.get(i);
+            Matrix inv = new Matrix();
+            if (!t.matrix().invert(inv)) continue;
+            float[] q = {x, y};
+            inv.mapPoints(q);
+            if (Math.abs(q[0]) <= t.orig.getWidth() / 2f && Math.abs(q[1]) <= t.orig.getHeight() / 2f) return i;
+        }
+        return -1;
+    }
+
     private int treffer(float x, float y) {
         for (int i = teile.size() - 1; i >= 0; i--) {
             Teil t = teile.get(i);
@@ -575,6 +607,7 @@ public class DesignView extends View {
                 }
                 if (ziehe < 0 && teile.size() > 1) {
                     int h = treffer(lx, ly);
+                    if (h < 0) h = trefferRahmen(lx, ly);
                     if (h >= 0 && h != sel) { Teil v = teile.remove(h); teile.add(v); sel = teile.size() - 1; t = aktiv(); }
                 }
                 break;
