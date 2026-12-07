@@ -1367,6 +1367,35 @@ public class MainActivity extends Activity {
         final TextView sch = knopf(this, "Ausschneiden", PN, LN, TX, 13);
         final TextView tl = knopf(this, "Teil löschen", PN, LN, EM2, 13);
         final TextView plus = knopf(this, "+ Motiv", PN, LN, TX, 13);
+        final TextView rad = knopf(this, "Radieren", PN, LN, TX, 13);
+        final TextView swb = knopf(this, "Schwarz-Weiß", PN, LN, TX, 13);
+        final TextView rz = knopf(this, "Strich zurück", PN, LN, GR, 13);
+        final LinearLayout rpz = new LinearLayout(this);
+        rpz.setGravity(Gravity.CENTER_VERTICAL);
+        rpz.setVisibility(View.GONE);
+        final SeekBar rpin = new SeekBar(this);
+        rpin.setMax(100); rpin.setProgress(30);
+        rpin.setProgressTintList(ColorStateList.valueOf(EM)); rpin.setThumbTintList(ColorStateList.valueOf(TX));
+        dv.pinsel = 6 + 30 / 100f * 40;
+        rpin.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s2, int p, boolean u) { dv.pinsel = 6 + p / 100f * 40; }
+            public void onStartTrackingTouch(SeekBar s2) { }
+            public void onStopTrackingTouch(SeekBar s2) { }
+        });
+        rpz.addView(tv(this, "PINSEL", 11, GR, true));
+        rpz.addView(rpin, new LinearLayout.LayoutParams(0, -2, 1f));
+        rpz.addView(rz, new LinearLayout.LayoutParams(-2, -2));
+        final Runnable radAus = () -> { dv.radieren = false; schalter(rad, false); rpz.setVisibility(View.GONE); };
+        rad.setOnClickListener(v -> {
+            if (dv.radieren) { radAus.run(); hinweis.setText("ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN"); return; }
+            dv.radieren = true; dv.verformen = false; dv.skizzieren = false; dv.schneidenAbbruch();
+            schalter(rad, true); schalter(verf, false); schalter(skizze, false); schalter(sch, false);
+            stifte.setVisibility(View.GONE); rpz.setVisibility(View.VISIBLE);
+            hinweis.setText("MIT DEM FINGER ÜBER DAS TEIL WISCHEN · ES WIRD DURCHSICHTIG");
+            dv.invalidate();
+        });
+        rz.setOnClickListener(v -> dv.radierZurueck());
+        swb.setOnClickListener(v -> { boolean an = dv.schwarzWeiss(); schalter(swb, an); });
         plus.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("image/*");
             startActivityForResult(Intent.createChooser(i, "Weiteres Motiv wählen"), R_MOTIV_PLUS);
@@ -1377,6 +1406,7 @@ public class MainActivity extends Activity {
             if (!dv.schneiden) schalter(sch, false);
         });
         sch.setOnClickListener(v -> {
+            radAus.run();
             if (dv.schneiden) {
                 dv.schneidenAbbruch();
                 schalter(sch, false);
@@ -1400,6 +1430,7 @@ public class MainActivity extends Activity {
             schalter(weiss, dv.weissWeg);
         });
         verf.setOnClickListener(v -> {
+            radAus.run();
             dv.verformen = !dv.verformen;
             if (dv.verformen) dv.skizzieren = false;
             dv.schneidenAbbruch();
@@ -1411,6 +1442,7 @@ public class MainActivity extends Activity {
             dv.invalidate();
         });
         skizze.setOnClickListener(v -> {
+            radAus.run();
             dv.skizzieren = !dv.skizzieren;
             if (dv.skizzieren) dv.verformen = false;
             dv.schneidenAbbruch();
@@ -1427,8 +1459,11 @@ public class MainActivity extends Activity {
         LinearLayout sz2 = new LinearLayout(this);
         if (!ohneMotiv) { sz2.addView(sch, weight(1f, -2, 3)); sz2.addView(tl, weight(1f, -2, 3)); }
         sz2.addView(skizze, weight(1f, -2, 3));
+        LinearLayout sz3 = new LinearLayout(this);
+        if (!ohneMotiv) { sz3.addView(rad, weight(1f, -2, 3)); sz3.addView(swb, weight(1f, -2, 3)); }
         if (!ohneMotiv) reg.addView(sz, lp(-1, -2, 0, 10, 0, 0));
         reg.addView(sz2, lp(-1, -2, 0, ohneMotiv ? 10 : 8, 0, 0));
+        if (!ohneMotiv) { reg.addView(sz3, lp(-1, -2, 0, 8, 0, 0)); reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0)); }
 
         // Stift: Farben, Zurueck, Loeschen
         int[] farben = {0xFF111111, 0xFFFFFFFF, EM};

@@ -22,6 +22,7 @@ public class DesignView extends View {
     static class Teil {
         Bitmap orig, anzeige;
         float cx, cy, sc = 1, rot = 0;
+        boolean sw = false;
         final float[] gitter = new float[G * G * 2];
         boolean verzerrt = false;
 
@@ -44,6 +45,8 @@ public class DesignView extends View {
     }
 
     Bitmap arm;
+    boolean radieren = false;
+    float pinsel = 16;
     boolean weissWeg = true, skizzieren = false, verformen = false, schneiden = false;
     Rueck rueck;
     private boolean exportKlar = false;
@@ -85,7 +88,76 @@ public class DesignView extends View {
 
     boolean hatMotiv() { return !teile.isEmpty(); }
 
-    private Bitmap anzeigeVon(Bitmap o) { return weissWeg ? weissEntfernen(o) : o; }
+    private Bitmap anzeigeVon(Teil t) {
+        Bitmap b = weissWeg ? weissEntfernen(t.orig) : t.orig;
+        return t.sw ? grau(b) : b;
+    }
+
+    static Bitmap grau(Bitmap src) {
+        int w = src.getWidth(), h = src.getHeight();
+        int[] px = new int[w * h];
+        src.getPixels(px, 0, w, 0, 0, w, h);
+        for (int i = 0; i < px.length; i++) {
+            int p = px[i];
+            int g = Math.round(0.299f * ((p >> 16) & 255) + 0.587f * ((p >> 8) & 255) + 0.114f * (p & 255));
+            px[i] = (p & 0xFF000000) | (g << 16) | (g << 8) | g;
+        }
+        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+    }
+
+    /** Gewaehltes Teil zwischen Farbe und Schwarz-Weiss umschalten. */
+    boolean schwarzWeiss() {
+        Teil t = aktiv();
+        if (t == null) return false;
+        t.sw = !t.sw;
+        t.anzeige = anzeigeVon(t);
+        invalidate();
+        return t.sw;
+    }
+
+    // ---- Radierer
+    private final ArrayList<Object[]> radStapel = new ArrayList<>();
+    private float rlx = -1, rly = -1;
+
+    void radierZurueck() {
+        if (radStapel.isEmpty()) return;
+        Object[] o = radStapel.remove(radStapel.size() - 1);
+        Teil t = (Teil) o[0];
+        if (!teile.contains(t)) return;
+        t.orig = (Bitmap) o[1];
+        t.anzeige = anzeigeVon(t);
+        invalidate();
+    }
+
+    private void radiere(Teil t, float x, float y, boolean neu) {
+        Matrix inv = new Matrix();
+        if (!t.matrix().invert(inv)) return;
+        float[] q = {x, y};
+        inv.mapPoints(q);
+        float px = q[0] + t.orig.getWidth() / 2f, py = q[1] + t.orig.getHeight() / 2f;
+        if (neu) {
+            radStapel.add(new Object[]{t, t.orig.copy(Bitmap.Config.ARGB_8888, true)});
+            if (radStapel.size() > 8) radStapel.remove(0);
+            if (!t.orig.isMutable()) t.orig = t.orig.copy(Bitmap.Config.ARGB_8888, true);
+            if (t.anzeige == null || !t.anzeige.isMutable()) t.anzeige = t.anzeige == null ? anzeigeVon(t) : t.anzeige.copy(Bitmap.Config.ARGB_8888, true);
+            if (!t.anzeige.isMutable()) t.anzeige = t.anzeige.copy(Bitmap.Config.ARGB_8888, true);
+            rlx = -1;
+        }
+        float r = Math.max(2f, Ui.dp(pinsel) / t.sc);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
+        Canvas c1 = new Canvas(t.orig);
+        Canvas c2 = t.anzeige == t.orig ? null : new Canvas(t.anzeige);
+        float x0 = rlx < 0 ? px : rlx, y0 = rlx < 0 ? py : rly;
+        float dist = (float) Math.hypot(px - x0, py - y0);
+        int n = Math.max(1, (int) (dist / (r * 0.4f)));
+        for (int i = 1; i <= n; i++) {
+            float cx = x0 + (px - x0) * i / n, cy = y0 + (py - y0) * i / n;
+            c1.drawCircle(cx, cy, r, p);
+            if (c2 != null) c2.drawCircle(cx, cy, r, p);
+        }
+        rlx = px; rly = py;
+    }
 
     void setzen(Bitmap arm, Bitmap motiv) {
         this.arm = arm;
@@ -94,7 +166,7 @@ public class DesignView extends View {
         if (motiv != null) {
             Teil t = new Teil();
             t.orig = motiv.copy(Bitmap.Config.ARGB_8888, true);
-            t.anzeige = anzeigeVon(t.orig);
+            t.anzeige = anzeigeVon(t);
             t.gitterNeu();
             teile.add(t);
         }
@@ -105,7 +177,7 @@ public class DesignView extends View {
 
     void weiss(boolean an) {
         weissWeg = an;
-        for (Teil t : teile) t.anzeige = anzeigeVon(t.orig);
+        for (Teil t : teile) t.anzeige = anzeigeVon(t);
         invalidate();
     }
 
@@ -329,10 +401,11 @@ public class DesignView extends View {
             if ((m[i] >>> 24) >= 128) { kind[(y - minY) * bw + (x - minX)] = o[i]; o[i] = 0x00FFFFFF; }
         }
         t.orig = Bitmap.createBitmap(o, w, h, Bitmap.Config.ARGB_8888);
-        t.anzeige = anzeigeVon(t.orig);
+        t.anzeige = anzeigeVon(t);
         Teil k = new Teil();
         k.orig = Bitmap.createBitmap(kind, bw, bh, Bitmap.Config.ARGB_8888);
-        k.anzeige = anzeigeVon(k.orig);
+        k.sw = t.sw;
+        k.anzeige = anzeigeVon(k);
         k.gitterNeu();
         float[] mitte = {minX + bw / 2f - w / 2f, minY + bh / 2f - h / 2f};
         t.matrix().mapPoints(mitte);
@@ -368,7 +441,7 @@ public class DesignView extends View {
     void teilHinzu(Bitmap b) {
         Teil t = new Teil();
         t.orig = b.copy(Bitmap.Config.ARGB_8888, true);
-        t.anzeige = anzeigeVon(t.orig);
+        t.anzeige = anzeigeVon(t);
         t.gitterNeu();
         t.sc = Math.min(bildR.width() * 0.4f / t.orig.getWidth(), bildR.height() * 0.4f / t.orig.getHeight());
         t.cx = bildR.centerX(); t.cy = bildR.centerY();
@@ -449,6 +522,18 @@ public class DesignView extends View {
                     if (aktuell != null) { aktuell.p.quadTo(lx, ly, (x + lx) / 2f, (y + ly) / 2f); lx = x; ly = y; }
                     break;
                 default: aktuell = null;
+            }
+            invalidate();
+            return true;
+        }
+        if (radieren) {
+            Teil t0 = aktiv();
+            if (t0 == null) return false;
+            if (e.getPointerCount() >= 2) { rlx = -1; return true; }
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: radiere(t0, e.getX(), e.getY(), true); break;
+                case MotionEvent.ACTION_MOVE: radiere(t0, e.getX(), e.getY(), false); break;
+                default: rlx = -1;
             }
             invalidate();
             return true;
