@@ -128,6 +128,8 @@ public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer
 
     void setHautton(int h) { hautton = ((h % HAUT.length) + HAUT.length) % HAUT.length; requestRender(); }
 
+    void setZoom(int p) { dist = 7f - p / 100f * 5.4f; requestRender(); }
+
     void setDeckkraft(float d) { deckkraft = d; requestRender(); }
 
     void ansicht(float gier, float nick) { yaw = gier; pitch = nick; requestRender(); }
