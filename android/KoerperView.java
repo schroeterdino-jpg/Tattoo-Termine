@@ -1,0 +1,396 @@
+package de.schroeter.stichtag;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.opengl.GLES20;
+import android.opengl.GLSurfaceView;
+import android.opengl.GLUtils;
+import android.opengl.Matrix;
+import android.view.MotionEvent;
+
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+import java.nio.ShortBuffer;
+
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.opengles.GL10;
+
+/** 3D-Koerper (Mann/Frau), drehbar, mit aufgelegtem Tattoo (Projektion auf die Haut). */
+public class KoerperView extends GLSurfaceView implements GLSurfaceView.Renderer {
+    interface Bild { void da(Bitmap b); }
+    interface Meldung { void los(String s); }
+
+    // Ansicht
+    volatile float yaw = 0, pitch = 0, dist = 4.6f;
+    volatile boolean tattooModus = false;
+    volatile int hautton = 0;
+    volatile float deckkraft = 0.85f;
+    Meldung meldung;
+
+    // Koerper
+    private float[] pos, nrm;
+    private short[] idx;
+    private FloatBuffer posB, nrmB;
+    private ShortBuffer idxB;
+    private volatile boolean meshNeu = false;
+    private int indexAnzahl = 0;
+
+    // Tattoo
+    private Bitmap motivBmp;
+    private volatile boolean texNeu = false;
+    private int tex = 0;
+    private volatile boolean hat = false;
+    private final float[] ort = new float[3];
+    private final float[] baseR = {1, 0, 0}, baseU = {0, 1, 0}, vor = {0, 0, -1};
+    private volatile float groesse = 0.55f, winkel = 0f, seitenv = 1f;
+
+    // OpenGL
+    private int prog = 0, aPos, aNrm, uVP, uSkin, uLight, uTex, uHas, uOp, uO, uR, uU, uF;
+    private int breite = 1, hoehe = 1;
+    private volatile Bild grab;
+
+    private static final float[][] HAUT = {
+            {0.93f, 0.76f, 0.65f}, {0.85f, 0.65f, 0.50f}, {0.66f, 0.47f, 0.34f}, {0.40f, 0.27f, 0.20f}};
+
+    private static final String VS =
+            "uniform mat4 uVP; attribute vec3 aPos; attribute vec3 aNrm; varying vec3 vPos; varying vec3 vNrm;\n"
+          + "void main(){ vPos=aPos; vNrm=aNrm; gl_Position=uVP*vec4(aPos,1.0); }";
+    private static final String FS =
+            "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
+          + "varying vec3 vPos; varying vec3 vNrm;\n"
+          + "uniform vec3 uSkin; uniform vec3 uLight; uniform sampler2D uTex; uniform float uHas; uniform float uOp;\n"
+          + "uniform vec3 uO; uniform vec3 uR; uniform vec3 uU; uniform vec3 uF;\n"
+          + "void main(){\n"
+          + " vec3 n=normalize(vNrm);\n"
+          + " float d=max(dot(n,normalize(uLight)),0.0);\n"
+          + " float light=0.38+0.62*d;\n"
+          + " vec3 col=uSkin*light;\n"
+          + " if(uHas>0.5){\n"
+          + "  vec3 p=vPos-uO;\n"
+          + "  vec2 t=vec2(dot(p,uR)+0.5, 0.5-dot(p,uU));\n"
+          + "  if(t.x>0.0&&t.x<1.0&&t.y>0.0&&t.y<1.0){\n"
+          + "   float face=smoothstep(0.05,0.4,-dot(n,uF));\n"
+          + "   vec4 tx=texture2D(uTex,t);\n"
+          + "   float a=clamp(tx.a,0.0,1.0)*face*uOp;\n"
+          + "   vec3 c=tx.a>0.003 ? tx.rgb/tx.a : vec3(0.0);\n"
+          + "   c=mix(c,c*uSkin*1.4,0.25)*light;\n"
+          + "   col=mix(col,c,a);\n"
+          + "  }\n"
+          + " }\n"
+          + " gl_FragColor=vec4(col,1.0);\n"
+          + "}";
+
+    public KoerperView(Context c) {
+        super(c);
+        setEGLContextClientVersion(2);
+        setEGLConfigChooser(8, 8, 8, 8, 16, 0);
+        setRenderer(this);
+        setRenderMode(RENDERMODE_WHEN_DIRTY);
+    }
+
+    // ------------------------------------------------------------------ Daten
+    boolean koerperLaden(boolean mann) {
+        try (InputStream in = getContext().getAssets().open(mann ? "koerper_mann.bin" : "koerper_frau.bin")) {
+            byte[] roh = new byte[in.available() > 0 ? in.available() : 600000];
+            int n = 0, r;
+            while ((r = in.read(roh, n, roh.length - n)) > 0) {
+                n += r;
+                if (n == roh.length) roh = java.util.Arrays.copyOf(roh, roh.length * 2);
+            }
+            ByteBuffer bb = ByteBuffer.wrap(roh, 0, n).order(ByteOrder.LITTLE_ENDIAN);
+            int nv = bb.getInt(), ni = bb.getInt();
+            float[] p = new float[nv * 3], q = new float[nv * 3];
+            short[] ix = new short[ni];
+            for (int i = 0; i < p.length; i++) p[i] = bb.getFloat();
+            for (int i = 0; i < q.length; i++) q[i] = bb.getFloat();
+            for (int i = 0; i < ni; i++) ix[i] = bb.getShort();
+            synchronized (this) { pos = p; nrm = q; idx = ix; meshNeu = true; }
+            requestRender();
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    void motivSetzen(Bitmap b) {
+        synchronized (this) { motivBmp = b; texNeu = true; }
+        requestRender();
+    }
+
+    void setHautton(int h) { hautton = ((h % HAUT.length) + HAUT.length) % HAUT.length; requestRender(); }
+
+    void setDeckkraft(float d) { deckkraft = d; requestRender(); }
+
+    void ansicht(float gier, float nick) { yaw = gier; pitch = nick; requestRender(); }
+
+    // ------------------------------------------------------------------ Matrizen
+    private float[] vp() {
+        float[] proj = new float[16], view = new float[16], out = new float[16];
+        float asp = (float) breite / Math.max(1, hoehe);
+        Matrix.perspectiveM(proj, 0, 30f, asp, 0.1f, 20f);
+        Matrix.setIdentityM(view, 0);
+        Matrix.translateM(view, 0, 0, 0, -dist);
+        Matrix.rotateM(view, 0, pitch, 1, 0, 0);
+        Matrix.rotateM(view, 0, yaw, 0, 1, 0);
+        Matrix.multiplyMM(out, 0, proj, 0, view, 0);
+        return out;
+    }
+
+    /** Kamera-Achsen im Koerperraum: rechts, oben, Blickrichtung. */
+    private void kameraAchsen(float[] re, float[] ob, float[] bl) {
+        float[] v = new float[16];
+        Matrix.setIdentityM(v, 0);
+        Matrix.rotateM(v, 0, pitch, 1, 0, 0);
+        Matrix.rotateM(v, 0, yaw, 0, 1, 0);
+        // Zeilen der Drehmatrix (Spaltenreihenfolge von android.opengl.Matrix)
+        re[0] = v[0]; re[1] = v[4]; re[2] = v[8];
+        ob[0] = v[1]; ob[1] = v[5]; ob[2] = v[9];
+        bl[0] = -v[2]; bl[1] = -v[6]; bl[2] = -v[10];
+    }
+
+    // ------------------------------------------------------------------ Treffer auf der Haut
+    private float[] treffer(float sx, float sy) {
+        float[] p; short[] ix;
+        synchronized (this) { p = pos; ix = idx; }
+        if (p == null || ix == null) return null;
+        float[] m = vp(), inv = new float[16];
+        if (!Matrix.invertM(inv, 0, m, 0)) return null;
+        float nx = 2f * sx / Math.max(1, breite) - 1f, ny = 1f - 2f * sy / Math.max(1, hoehe);
+        float[] a = {nx, ny, -1f, 1f}, b = {nx, ny, 1f, 1f}, wa = new float[4], wb = new float[4];
+        Matrix.multiplyMV(wa, 0, inv, 0, a, 0);
+        Matrix.multiplyMV(wb, 0, inv, 0, b, 0);
+        for (int i = 0; i < 3; i++) { wa[i] /= wa[3]; wb[i] /= wb[3]; }
+        float ox = wa[0], oy = wa[1], oz = wa[2];
+        float dx = wb[0] - ox, dy = wb[1] - oy, dz = wb[2] - oz;
+        float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        dx /= len; dy /= len; dz /= len;
+        float best = Float.MAX_VALUE;
+        for (int t = 0; t + 2 < ix.length; t += 3) {
+            int i0 = (ix[t] & 0xFFFF) * 3, i1 = (ix[t + 1] & 0xFFFF) * 3, i2 = (ix[t + 2] & 0xFFFF) * 3;
+            float e1x = p[i1] - p[i0], e1y = p[i1 + 1] - p[i0 + 1], e1z = p[i1 + 2] - p[i0 + 2];
+            float e2x = p[i2] - p[i0], e2y = p[i2 + 1] - p[i0 + 1], e2z = p[i2 + 2] - p[i0 + 2];
+            float hx = dy * e2z - dz * e2y, hy = dz * e2x - dx * e2z, hz = dx * e2y - dy * e2x;
+            float det = e1x * hx + e1y * hy + e1z * hz;
+            if (det > -1e-9f && det < 1e-9f) continue;
+            float f = 1f / det;
+            float sxv = ox - p[i0], syv = oy - p[i0 + 1], szv = oz - p[i0 + 2];
+            float u = f * (sxv * hx + syv * hy + szv * hz);
+            if (u < 0 || u > 1) continue;
+            float qx = syv * e1z - szv * e1y, qy = szv * e1x - sxv * e1z, qz = sxv * e1y - syv * e1x;
+            float v = f * (dx * qx + dy * qy + dz * qz);
+            if (v < 0 || u + v > 1) continue;
+            float tt = f * (e2x * qx + e2y * qy + e2z * qz);
+            if (tt > 0 && tt < best) best = tt;
+        }
+        if (best == Float.MAX_VALUE) return null;
+        return new float[]{ox + dx * best, oy + dy * best, oz + dz * best};
+    }
+
+    // ------------------------------------------------------------------ Tattoo-Modus
+    void modus(boolean tattoo) {
+        tattooModus = tattoo;
+        if (tattoo) {
+            kameraAchsen(baseR, baseU, vor);
+            if (!hat && motivBmp != null) {
+                float[] h = treffer(breite / 2f, hoehe / 2f);
+                if (h == null) h = new float[]{0, 0, 0.3f};
+                ort[0] = h[0]; ort[1] = h[1]; ort[2] = h[2];
+                hat = true;
+                if (meldung != null) meldung.los("TATTOO LIEGT · MIT DEM FINGER VERSCHIEBEN");
+            }
+        }
+        requestRender();
+    }
+
+    boolean hatTattoo() { return hat; }
+
+    // ------------------------------------------------------------------ Beruehrung
+    private float lx, ly, ld, la;
+    private float offX, offY, offZ;
+    private boolean ziehen = false;
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                lx = e.getX(); ly = e.getY(); ld = 0; ziehen = false;
+                if (tattooModus && hat) {
+                    float[] h = treffer(lx, ly);
+                    if (h != null) { offX = ort[0] - h[0]; offY = ort[1] - h[1]; offZ = ort[2] - h[2]; ziehen = true; }
+                }
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                ziehen = false;
+                if (e.getPointerCount() == 2) { ld = abstand(e); la = ang(e); }
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (e.getPointerCount() >= 2) {
+                    float d = abstand(e), a = ang(e);
+                    if (ld > 0) {
+                        if (tattooModus) {
+                            groesse = Math.max(0.05f, Math.min(2.0f, groesse * d / ld));
+                            float da = a - la;
+                            while (da > 180) da -= 360;
+                            while (da < -180) da += 360;
+                            winkel -= da;
+                        } else {
+                            dist = Math.max(1.6f, Math.min(7f, dist * ld / d));
+                        }
+                    }
+                    ld = d; la = a;
+                } else if (tattooModus) {
+                    if (hat) {
+                        float[] h = treffer(e.getX(), e.getY());
+                        if (h != null) {
+                            if (!ziehen) { offX = ort[0] - h[0]; offY = ort[1] - h[1]; offZ = ort[2] - h[2]; ziehen = true; }
+                            ort[0] = h[0] + offX; ort[1] = h[1] + offY; ort[2] = h[2] + offZ;
+                        } else ziehen = false;
+                    }
+                } else {
+                    yaw += (e.getX() - lx) * 0.4f;
+                    pitch = Math.max(-70f, Math.min(70f, pitch + (e.getY() - ly) * 0.3f));
+                    lx = e.getX(); ly = e.getY();
+                }
+                break;
+            case MotionEvent.ACTION_POINTER_UP:
+                if (e.getPointerCount() == 2) {
+                    int rest = e.getActionIndex() == 0 ? 1 : 0;
+                    lx = e.getX(rest); ly = e.getY(rest); ld = 0; ziehen = false;
+                }
+                break;
+            default: break;
+        }
+        requestRender();
+        return true;
+    }
+
+    private float abstand(MotionEvent e) { return (float) Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1)); }
+
+    private float ang(MotionEvent e) { return (float) Math.toDegrees(Math.atan2(e.getY(1) - e.getY(0), e.getX(1) - e.getX(0))); }
+
+    // ------------------------------------------------------------------ Bild fuer Speichern/Teilen
+    void bildHolen(Bild b) { grab = b; requestRender(); }
+
+    // ------------------------------------------------------------------ Renderer
+    private static int shader(int typ, String src) {
+        int s = GLES20.glCreateShader(typ);
+        GLES20.glShaderSource(s, src);
+        GLES20.glCompileShader(s);
+        return s;
+    }
+
+    @Override public void onSurfaceCreated(GL10 gl, EGLConfig cfg) {
+        int vs = shader(GLES20.GL_VERTEX_SHADER, VS), fs = shader(GLES20.GL_FRAGMENT_SHADER, FS);
+        prog = GLES20.glCreateProgram();
+        GLES20.glAttachShader(prog, vs);
+        GLES20.glAttachShader(prog, fs);
+        GLES20.glLinkProgram(prog);
+        aPos = GLES20.glGetAttribLocation(prog, "aPos");
+        aNrm = GLES20.glGetAttribLocation(prog, "aNrm");
+        uVP = GLES20.glGetUniformLocation(prog, "uVP");
+        uSkin = GLES20.glGetUniformLocation(prog, "uSkin");
+        uLight = GLES20.glGetUniformLocation(prog, "uLight");
+        uTex = GLES20.glGetUniformLocation(prog, "uTex");
+        uHas = GLES20.glGetUniformLocation(prog, "uHas");
+        uOp = GLES20.glGetUniformLocation(prog, "uOp");
+        uO = GLES20.glGetUniformLocation(prog, "uO");
+        uR = GLES20.glGetUniformLocation(prog, "uR");
+        uU = GLES20.glGetUniformLocation(prog, "uU");
+        uF = GLES20.glGetUniformLocation(prog, "uF");
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+        tex = 0;
+        synchronized (this) { meshNeu = pos != null; texNeu = motivBmp != null; }
+    }
+
+    @Override public void onSurfaceChanged(GL10 gl, int w, int h) {
+        breite = w; hoehe = h;
+        GLES20.glViewport(0, 0, w, h);
+    }
+
+    private void texHochladen() {
+        Bitmap b;
+        synchronized (this) { b = motivBmp; texNeu = false; }
+        if (b == null) return;
+        int[] t = new int[1];
+        if (tex != 0) { t[0] = tex; GLES20.glDeleteTextures(1, t, 0); }
+        GLES20.glGenTextures(1, t, 0);
+        tex = t[0];
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b, 0);
+        seitenv = b.getWidth() > 0 ? (float) b.getHeight() / b.getWidth() : 1f;
+    }
+
+    @Override public void onDrawFrame(GL10 gl) {
+        synchronized (this) {
+            if (meshNeu && pos != null) {
+                posB = ByteBuffer.allocateDirect(pos.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+                posB.put(pos).position(0);
+                nrmB = ByteBuffer.allocateDirect(nrm.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+                nrmB.put(nrm).position(0);
+                idxB = ByteBuffer.allocateDirect(idx.length * 2).order(ByteOrder.nativeOrder()).asShortBuffer();
+                idxB.put(idx).position(0);
+                indexAnzahl = idx.length;
+                meshNeu = false;
+            }
+        }
+        if (texNeu) texHochladen();
+        GLES20.glClearColor(0.07f, 0.06f, 0.06f, 1f);
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
+        if (posB != null && prog != 0) {
+            GLES20.glUseProgram(prog);
+            GLES20.glUniformMatrix4fv(uVP, 1, false, vp(), 0);
+            float[] h = HAUT[hautton];
+            GLES20.glUniform3f(uSkin, h[0], h[1], h[2]);
+            float[] re = new float[3], ob = new float[3], bl = new float[3];
+            kameraAchsen(re, ob, bl);
+            // Licht kommt von der Kamera, leicht von oben-links
+            GLES20.glUniform3f(uLight, -bl[0] + 0.3f * ob[0] - 0.2f * re[0], -bl[1] + 0.3f * ob[1] - 0.2f * re[1], -bl[2] + 0.3f * ob[2] - 0.2f * re[2]);
+            boolean zeigen = hat && tex != 0;
+            GLES20.glUniform1f(uHas, zeigen ? 1f : 0f);
+            GLES20.glUniform1f(uOp, deckkraft);
+            if (zeigen) {
+                double w = Math.toRadians(winkel);
+                float c = (float) Math.cos(w), s = (float) Math.sin(w);
+                float sz = groesse, sh = groesse * seitenv;
+                float[] R = new float[3], U = new float[3];
+                for (int i = 0; i < 3; i++) {
+                    R[i] = (baseR[i] * c + baseU[i] * s) / sz;
+                    U[i] = (-baseR[i] * s + baseU[i] * c) / sh;
+                }
+                GLES20.glUniform3f(uO, ort[0], ort[1], ort[2]);
+                GLES20.glUniform3f(uR, R[0], R[1], R[2]);
+                GLES20.glUniform3f(uU, U[0], U[1], U[2]);
+                GLES20.glUniform3f(uF, vor[0], vor[1], vor[2]);
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex);
+                GLES20.glUniform1i(uTex, 0);
+            }
+            GLES20.glEnableVertexAttribArray(aPos);
+            GLES20.glVertexAttribPointer(aPos, 3, GLES20.GL_FLOAT, false, 12, posB);
+            GLES20.glEnableVertexAttribArray(aNrm);
+            GLES20.glVertexAttribPointer(aNrm, 3, GLES20.GL_FLOAT, false, 12, nrmB);
+            GLES20.glDrawElements(GLES20.GL_TRIANGLES, indexAnzahl, GLES20.GL_UNSIGNED_SHORT, idxB);
+            GLES20.glDisableVertexAttribArray(aPos);
+            GLES20.glDisableVertexAttribArray(aNrm);
+        }
+        final Bild g = grab;
+        if (g != null) {
+            grab = null;
+            ByteBuffer pix = ByteBuffer.allocateDirect(breite * hoehe * 4).order(ByteOrder.nativeOrder());
+            GLES20.glReadPixels(0, 0, breite, hoehe, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pix);
+            pix.position(0);
+            Bitmap raw = Bitmap.createBitmap(breite, hoehe, Bitmap.Config.ARGB_8888);
+            raw.copyPixelsFromBuffer(pix);
+            android.graphics.Matrix fl = new android.graphics.Matrix();
+            fl.postScale(1, -1);
+            final Bitmap out = Bitmap.createBitmap(raw, 0, 0, breite, hoehe, fl, false);
+            post(() -> g.da(out));
+        }
+    }
+}
