@@ -46,6 +46,7 @@ public class DesignView extends View {
     Bitmap arm;
     boolean weissWeg = true, skizzieren = false, verformen = false, schneiden = false;
     Rueck rueck;
+    private boolean exportKlar = false;
     final ArrayList<Teil> teile = new ArrayList<>();
     int sel = 0;
     private int ziehe = -1;
@@ -176,9 +177,13 @@ public class DesignView extends View {
         c.save();
         c.clipRect(bildR);
         if (arm != null) c.drawBitmap(arm, null, bildR, bp);
-        else { fuell.setColor(0xFF2A2321); c.drawRect(bildR, fuell); fuell.setColor(0xFFFFFFFF); }
-        bp.setAlpha(deckkraft);
+        else if (!exportKlar) { fuell.setColor(0xFF2A2321); c.drawRect(bildR, fuell); fuell.setColor(0xFFFFFFFF); }
+        // Beim Ausschneiden/Verformen: gewaehltes Teil ganz vorne und deckend, die anderen blass
+        boolean hell = griffe && (schneiden || verformen) && teile.size() > 1;
+        for (int pass = 0; pass < (hell ? 2 : 1); pass++)
         for (int i = 0; i < teile.size(); i++) {
+            if (hell && ((pass == 0) == (i == sel))) continue;
+            bp.setAlpha(hell ? (i == sel ? 255 : 70) : deckkraft);
             Teil t = teile.get(i);
             c.save();
             c.translate(t.cx, t.cy); c.rotate(t.rot); c.scale(t.sc, t.sc);
@@ -318,6 +323,27 @@ public class DesignView extends View {
         sel = teile.size() - 1;
         schneiden = false; schnitt = null;
         meld("TEIL AUSGESCHNITTEN \u00B7 JETZT EINZELN VERSCHIEBEN");
+    }
+
+    /** Alle Teile zusammen als PNG mit durchsichtigem Hintergrund, zugeschnitten (fuer "Als Motiv uebernehmen"). */
+    Bitmap motivRendern() {
+        if (teile.isEmpty()) return null;
+        int alt = deckkraft;
+        deckkraft = 255; exportKlar = true;
+        Bitmap voll;
+        try { voll = rendern(); } finally { deckkraft = alt; exportKlar = false; }
+        int w = voll.getWidth(), h = voll.getHeight();
+        int[] px = new int[w * h];
+        voll.getPixels(px, 0, w, 0, 0, w, h);
+        int x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            if ((px[y * w + x] >>> 24) > 10) {
+                if (x < x0) x0 = x; if (x > x1) x1 = x;
+                if (y < y0) y0 = y; if (y > y1) y1 = y;
+            }
+        }
+        if (x1 < 0) return null;
+        return Bitmap.createBitmap(voll, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
     }
 
     /** Weiteres Motiv als eigenes Teil in die Mitte des Fotos legen. */
