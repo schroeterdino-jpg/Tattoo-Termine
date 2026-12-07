@@ -1146,6 +1146,7 @@ public class MainActivity extends Activity {
         final TextView bd = knopf(this, "Drehen", EM, 0, TX, 13);
         final TextView bt = knopf(this, "Tattoo setzen", PN, LN, TX, 13);
         final TextView bw = knopf(this, "Weiß ausblenden", EM, 0, TX, 13);
+        final TextView bs = knopf(this, "Dehnen", PN, LN, TX, 13);
         final TextView br = knopf(this, "Radieren", PN, LN, TX, 13);
         final TextView bz = knopf(this, "Strich zurück", PN, LN, GR, 13);
         final String H_RAD = "MIT DEM FINGER ÜBER DAS TATTOO WISCHEN · ZWEI FINGER ZOOMEN";
@@ -1164,13 +1165,26 @@ public class MainActivity extends Activity {
         pz.addView(pin, new LinearLayout.LayoutParams(0, -2, 1f));
         pz.addView(bz, new LinearLayout.LayoutParams(-2, -2));
         pz.setVisibility(View.GONE);
+        bs.setOnClickListener(v -> {
+            if (kv.dehnen) {
+                kv.dehnen(false); schalter(bs, false); schalter(bd, true);
+                hinweis.setText(H_DREH);
+                return;
+            }
+            if (!kv.hatTattoo()) { toast("Erst das Tattoo auf den Körper setzen"); return; }
+            kv.dehnen(true);
+            bt.setText("TATTOO SETZEN");
+            schalter(bs, true); schalter(bd, false); schalter(bt, false); schalter(br, false); pz.setVisibility(View.GONE);
+            hinweis.setText("AM RAND ODER AN DER ECKE VOM TATTOO ZIEHEN");
+        });
         bd.setOnClickListener(v -> {
-            kv.modus(false);
+            kv.modus(false); schalter(bs, false);
             schalter(bd, true); schalter(bt, false); schalter(br, false); pz.setVisibility(View.GONE);
             bt.setText("TATTOO SETZEN");
             hinweis.setText(H_DREH);
         });
         bt.setOnClickListener(v -> {
+            schalter(bs, false);
             if (kv.tattooModus) {
                 kv.modus(false);
                 schalter(bt, false); schalter(bd, true); schalter(br, false); pz.setVisibility(View.GONE);
@@ -1185,7 +1199,7 @@ public class MainActivity extends Activity {
         });
         br.setOnClickListener(v -> {
             if (!kv.hatTattoo()) { toast("Erst das Tattoo auf den Körper setzen"); return; }
-            kv.radieren(true);
+            kv.radieren(true); schalter(bs, false);
             bt.setText("TATTOO SETZEN");
             schalter(br, true); schalter(bd, false); schalter(bt, false); pz.setVisibility(View.VISIBLE);
             hinweis.setText(H_RAD);
@@ -1199,7 +1213,9 @@ public class MainActivity extends Activity {
         LinearLayout z1 = new LinearLayout(this);
         z1.addView(bd, weight(1f, -2, 3)); z1.addView(bt, weight(1f, -2, 3)); z1.addView(br, weight(1f, -2, 3));
         reg.addView(z1, lp(-1, -2, 0, 8, 0, 0));
-        reg.addView(bw, lp(-1, -2, 3, 6, 3, 0));
+        LinearLayout z1b = new LinearLayout(this);
+        z1b.addView(bs, weight(1f, -2, 3)); z1b.addView(bw, weight(1.4f, -2, 3));
+        reg.addView(z1b, lp(-1, -2, 0, 6, 0, 0));
         reg.addView(pz, lp(-1, -2, 0, 6, 0, 0));
 
         TextView av = knopf(this, "Vorne", PN, LN, TX, 13);
