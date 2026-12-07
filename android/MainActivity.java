@@ -966,6 +966,9 @@ public class MainActivity extends Activity {
         TextView sk = knopf(this, "Nur skizzieren", 0, LN, TX, 15);
         sk.setOnClickListener(v -> designEditor(true));
         c.addView(sk, lp(-1, -2, 0, 12, 0, 0));
+        TextView k3 = knopf(this, "Auf 3D-Körper legen (Mann / Frau)", 0, LN, EM2, 14);
+        k3.setOnClickListener(v -> { if (designDatei("motiv.png").exists()) koerperSeite(); else toast("Bitte zuerst ein Motiv wählen"); });
+        c.addView(k3, lp(-1, -2, 0, 12, 0, 0));
         TextView ws = knopf(this, "Tattoo-Werkstatt (Motive zusammenbauen)", 0, LN, EM2, 14);
         ws.setOnClickListener(v -> werkstattOeffnen());
         c.addView(ws, lp(-1, -2, 0, 12, 0, 0));
@@ -1025,6 +1028,145 @@ public class MainActivity extends Activity {
             final Bitmap arm = leer ? null : (designDatei("arm.jpg").exists() ? laden(designDatei("arm.jpg"), 2000) : null);
             final Bitmap mo = leer ? null : laden(designDatei("motiv.png"), 1400);
             runOnUiThread(() -> editorBauen(arm, mo, leer, false));
+        });
+    }
+
+    // ------------------------------------------------------------------ 3D-Koerper
+    void koerperSeite() {
+        zurueck = () -> { tab = 2; navMarkieren(); tabDesign(); };
+        TextView lade = tv(this, "Lade Körper …", 16, GR, false);
+        lade.setGravity(Gravity.CENTER);
+        zeige(lade, false);
+        bg.execute(() -> {
+            final Bitmap m = laden(designDatei("motiv.png"), 1024);
+            runOnUiThread(() -> koerperBauen(m));
+        });
+    }
+
+    void koerperBauen(final Bitmap motivRoh) {
+        final KoerperView kv = new KoerperView(this);
+        final boolean[] mann = {true};
+        final boolean[] weissAn = {true};
+        final int[] haut = {0};
+        final int[] seite = {0};
+        if (!kv.koerperLaden(true)) toast("Körper konnte nicht geladen werden");
+        if (motivRoh != null) kv.motivSetzen(DesignView.weissEntfernen(motivRoh));
+        LinearLayout w = new LinearLayout(this);
+        w.setOrientation(LinearLayout.VERTICAL);
+        w.setBackgroundColor(BG);
+        LinearLayout kopf = new LinearLayout(this);
+        kopf.setGravity(Gravity.CENTER_VERTICAL);
+        kopf.setPadding(dp(20), dp(16), dp(20), dp(8));
+        LinearLayout kt = new LinearLayout(this); kt.setOrientation(LinearLayout.VERTICAL);
+        final String H_DREH = "FINGER ZUM DREHEN \u00B7 ZWEI FINGER ZOOMEN";
+        final String H_TATTOO = "TATTOO VERSCHIEBEN \u00B7 ZWEI FINGER: GRÖSSE, DREHUNG";
+        final TextView hinweis = tv(this, H_DREH, 11, EM, true);
+        kt.addView(hinweis);
+        kt.addView(tv(this, "3D-Körper", 28, TX, true));
+        kopf.addView(kt, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView zu = knopf(this, "Schließen", PN, LN, TX, 13);
+        zu.setOnClickListener(v -> { if (zurueck != null) { Runnable r = zurueck; zurueck = null; r.run(); } });
+        kopf.addView(zu, new LinearLayout.LayoutParams(dp(112), -2));
+        w.addView(kopf, new LinearLayout.LayoutParams(-1, -2));
+        w.addView(kv, new LinearLayout.LayoutParams(-1, 0, 1f));
+        kv.meldung = t -> runOnUiThread(() -> hinweis.setText(t));
+
+        LinearLayout reg = new LinearLayout(this);
+        reg.setOrientation(LinearLayout.VERTICAL);
+        reg.setPadding(dp(20), dp(10), dp(20), dp(14));
+
+        LinearLayout dz = new LinearLayout(this);
+        dz.setGravity(Gravity.CENTER_VERTICAL);
+        dz.addView(tv(this, "DECKKRAFT", 11, GR, true));
+        SeekBar sb = new SeekBar(this);
+        sb.setMax(100); sb.setProgress(85);
+        sb.setProgressTintList(ColorStateList.valueOf(EM)); sb.setThumbTintList(ColorStateList.valueOf(TX));
+        dz.addView(sb, new LinearLayout.LayoutParams(0, -2, 1f));
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s2, int p, boolean u) { kv.setDeckkraft(Math.max(10, p) / 100f); }
+            public void onStartTrackingTouch(SeekBar s2) { }
+            public void onStopTrackingTouch(SeekBar s2) { }
+        });
+        reg.addView(dz, new LinearLayout.LayoutParams(-1, -2));
+
+        final TextView bd = knopf(this, "Drehen", EM, 0, TX, 13);
+        final TextView bt = knopf(this, "Tattoo setzen", PN, LN, TX, 13);
+        final TextView bw = knopf(this, "Weiß ausblenden", EM, 0, TX, 13);
+        bd.setOnClickListener(v -> {
+            kv.modus(false);
+            bd.setBackground(new Ui.Cut(EM, 0, 0, 12)); bt.setBackground(new Ui.Cut(PN, LN, 2, 12));
+            hinweis.setText(H_DREH);
+        });
+        bt.setOnClickListener(v -> {
+            kv.modus(true);
+            bt.setBackground(new Ui.Cut(EM, 0, 0, 12)); bd.setBackground(new Ui.Cut(PN, LN, 2, 12));
+            hinweis.setText(H_TATTOO);
+        });
+        bw.setOnClickListener(v -> {
+            weissAn[0] = !weissAn[0];
+            bw.setBackground(weissAn[0] ? new Ui.Cut(EM, 0, 0, 12) : new Ui.Cut(PN, LN, 2, 12));
+            if (motivRoh != null) kv.motivSetzen(weissAn[0] ? DesignView.weissEntfernen(motivRoh) : motivRoh);
+        });
+        LinearLayout z1 = new LinearLayout(this);
+        z1.addView(bd, weight(1f, -2, 3)); z1.addView(bt, weight(1f, -2, 3)); z1.addView(bw, weight(1.2f, -2, 3));
+        reg.addView(z1, lp(-1, -2, 0, 8, 0, 0));
+
+        TextView av = knopf(this, "Vorne", PN, LN, TX, 13);
+        TextView ah = knopf(this, "Hinten", PN, LN, TX, 13);
+        TextView as = knopf(this, "Seite", PN, LN, TX, 13);
+        final TextView ag = knopf(this, "Frau", PN, LN, TX, 13);
+        TextView ahh = knopf(this, "Hautton", PN, LN, TX, 13);
+        av.setOnClickListener(v -> kv.ansicht(0, 0));
+        ah.setOnClickListener(v -> kv.ansicht(180, 0));
+        as.setOnClickListener(v -> { seite[0] = 1 - seite[0]; kv.ansicht(seite[0] == 0 ? 90 : -90, 0); });
+        ag.setOnClickListener(v -> {
+            mann[0] = !mann[0];
+            kv.koerperLaden(mann[0]);
+            ag.setText(mann[0] ? "FRAU" : "MANN");
+        });
+        ahh.setOnClickListener(v -> { haut[0]++; kv.setHautton(haut[0]); });
+        LinearLayout z2 = new LinearLayout(this);
+        z2.addView(av, weight(1f, -2, 3)); z2.addView(ah, weight(1f, -2, 3)); z2.addView(as, weight(1f, -2, 3));
+        z2.addView(ag, weight(1f, -2, 3)); z2.addView(ahh, weight(1.2f, -2, 3));
+        reg.addView(z2, lp(-1, -2, 0, 8, 0, 0));
+
+        LinearLayout az = new LinearLayout(this);
+        TextView sp1 = knopf(this, "Speichern", EM, 0, TX, 16);
+        TextView wa = knopf(this, "Teilen / WhatsApp", 0, GRUEN, GRUEN, 14);
+        sp1.setOnClickListener(v -> kv.bildHolen(b -> designSpeichernBild(b)));
+        wa.setOnClickListener(v -> kv.bildHolen(b -> teilenBild(b)));
+        az.addView(sp1, weight(1f, -2, 3)); az.addView(wa, weight(1.2f, -2, 3));
+        reg.addView(az, lp(-1, -2, 0, 12, 0, 0));
+        w.addView(reg, new LinearLayout.LayoutParams(-1, -2));
+        zeige(w, false);
+    }
+
+    void teilenBild(final Bitmap b) {
+        bg.execute(() -> {
+            try {
+                File f = new File(getCacheDir(), "entwurf.jpg");
+                try (FileOutputStream o = new FileOutputStream(f)) { flach(b).compress(Bitmap.CompressFormat.JPEG, 92, o); }
+                runOnUiThread(() -> teilen(f));
+            } catch (Throwable t) { runOnUiThread(() -> toast("Teilen ging nicht")); }
+        });
+    }
+
+    void designSpeichernBild(final Bitmap b) {
+        final Runnable los = () -> {
+            final long tid = designTermin;
+            bg.execute(() -> {
+                try {
+                    File f = new File(new File(Store.dir, "fotos"), "d" + Store.neueId() + ".jpg");
+                    try (FileOutputStream o = new FileOutputStream(f)) { flach(b).compress(Bitmap.CompressFormat.JPEG, 92, o); }
+                    fotoEintragen(tid, f, "design");
+                    runOnUiThread(() -> { toast("Beim Termin gespeichert"); if (Store.finde("termine", tid) != null) terminSeite(tid, 0, 0); else tabZeigen(0); });
+                } catch (Throwable t) { runOnUiThread(() -> toast("Speichern ging nicht")); }
+            });
+        };
+        if (designTermin != 0 && Store.finde("termine", designTermin) != null) { los.run(); return; }
+        terminAuswahl(id -> {
+            if (id == 0) { toast("Ohne Termin: bitte „Teilen“ benutzen oder einen Termin wählen"); return; }
+            designTermin = id; los.run();
         });
     }
 
