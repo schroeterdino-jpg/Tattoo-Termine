@@ -1556,7 +1556,20 @@ public class MainActivity extends Activity {
         LinearLayout mz = new LinearLayout(this);
         mz.addView(mlos, weight(1f, -2, 3)); mz.addView(mzu, weight(1f, -2, 3)); mz.addView(mab, weight(1f, -2, 3));
         mkz.addView(mz, lp(-1, -2, 0, 6, 0, 0));
-        final Runnable markAus = () -> { dv.markieren = false; dv.markierenLeeren(); schalter(fsm, false); mkz.setVisibility(View.GONE); };
+        // Beim Freistellen alle anderen Knöpfe ausblenden, damit das Bild groß bleibt
+        final boolean[] platzGespart = {false};
+        final int[] altVis = new int[64];
+        final java.util.function.Consumer<Boolean> markPlatz = an -> {
+            if (an && !platzGespart[0]) {
+                for (int i = 0; i < reg.getChildCount() && i < 64; i++) { altVis[i] = reg.getChildAt(i).getVisibility(); if (reg.getChildAt(i) != mkz) reg.getChildAt(i).setVisibility(View.GONE); }
+                platzGespart[0] = true;
+            } else if (!an && platzGespart[0]) {
+                for (int i = 0; i < reg.getChildCount() && i < 64; i++) if (reg.getChildAt(i) != mkz) reg.getChildAt(i).setVisibility(altVis[i]);
+                platzGespart[0] = false;
+            }
+            mkz.setVisibility(an ? View.VISIBLE : View.GONE);
+        };
+        final Runnable markAus = () -> { dv.markieren = false; dv.markierenLeeren(); schalter(fsm, false); markPlatz.accept(false); };
         fsm.setOnClickListener(v -> {
             if (dv.markieren) { markAus.run(); hinweis.setText("ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN"); return; }
             if (dv.aktivBild() == null) { toast("Erst ein Motiv wählen"); return; }
@@ -1581,7 +1594,7 @@ public class MainActivity extends Activity {
             dv.verformen = false; dv.skizzieren = false; dv.schneidenAbbruch();
             schalter(verf, false); schalter(dehn, false); schalter(skizze, false); schalter(sch, false); stifte.setVisibility(View.GONE);
             dv.markieren = true; dv.markFarbe = 1; mfarbe[0] = 0; mgroesse[0] = 1;
-            schalter(fsm, true); mkz.setVisibility(View.VISIBLE);
+            schalter(fsm, true); markPlatz.accept(true);
             hinweis.setText("ANALYSIERE DAS BILD … EIN PAAR SEKUNDEN");
             dv.samStart(text -> hinweis.setText(text), () -> { });
             dv.invalidate();
@@ -1590,7 +1603,7 @@ public class MainActivity extends Activity {
         mzu.setOnClickListener(v -> { if (!dv.samZurueck()) toast("Noch nichts angetippt"); });
         mlos.setOnClickListener(v -> {
             if (dv.samFertig()) {
-                dv.markieren = false; schalter(fsm, false); mkz.setVisibility(View.GONE);
+                dv.markieren = false; schalter(fsm, false); markPlatz.accept(false);
                 hinweis.setText("FREIGESTELLT · RÜCKGÄNGIG: RADIEREN, DANN „STRICH ZURÜCK“");
             } else toast("Erst auf den Vogel tippen");
         });
