@@ -2065,10 +2065,13 @@ public class MainActivity extends Activity {
                 ak[i].setGravity(Gravity.CENTER);
                 ak[i].setMaxLines(2);
                 ak[i].setAutoSizeTextTypeUniformWithConfiguration(8, 12, 1, TypedValue.COMPLEX_UNIT_DIP);
-                LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, dp(44), 1f);
-                q.setMargins(0, 0, (i % 5) < 4 ? dp(6) : 0, 0);
-                zl[i / 5].addView(ak[i], q);
             }
+            // Nur ein schmaler Knopf statt drei Reihen: Liste mit allen Werkzeugen
+            final TextView menue = knopf(this, "Werkzeuge ▾", PN, LN, EM2, 14);
+            menue.setGravity(Gravity.CENTER);
+            final TextView[] akF = ak; final String[] aknF = akn;
+            menue.setOnClickListener(v -> dialog().setTitle("Werkzeuge").setItems(aknF, (d, wi) -> akF[wi].performClick()).setNegativeButton("Abbrechen", null).show());
+            zl[0].addView(menue, new LinearLayout.LayoutParams(-1, dp(40)));
             kHide.add(zl[0]); kHide.add(zl[1]); kHide.add(zl[2]);
             final TextView[] werk = new TextView[5];
             String[] wn = {"Füllen", "Pinsel", "Weich", "Sprühen", "Farbe weg"};
@@ -2160,8 +2163,6 @@ public class MainActivity extends Activity {
             });
             reg.addView(kPanel, lp(-1, -2, 0, 8, 0, 0));
             reg.addView(zl[0], lp(-1, -2, 0, 8, 0, 0));
-            reg.addView(zl[1], lp(-1, -2, 0, 6, 0, 0));
-            reg.addView(zl[2], lp(-1, -2, 0, 6, 0, 0));
             reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0));
             reg.addView(mkz, lp(-1, -2, 0, 6, 0, 0));
         }
