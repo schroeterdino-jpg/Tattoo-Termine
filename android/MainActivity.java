@@ -1019,6 +1019,28 @@ public class MainActivity extends Activity {
     }
 
     /** Eine Vorlage gross ansehen (zoomen), dann einfuegen, als Motiv waehlen oder loeschen. */
+    /** Das fertige Design gross ansehen, ohne Rahmen und Griffe; mit zwei Fingern zoomen. */
+    void designVorschau(DesignView dv) {
+        final Bitmap b;
+        try { b = dv.rendern(); } catch (Throwable t) { toast("Vorschau ging nicht"); return; }
+        final Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        LinearLayout w = new LinearLayout(this);
+        w.setOrientation(LinearLayout.VERTICAL);
+        w.setBackgroundColor(0xFF000000);
+        ZoomBild zb = new ZoomBild(this);
+        zb.setImageBitmap(b);
+        w.addView(zb, new LinearLayout.LayoutParams(-1, 0, 1f));
+        LinearLayout leiste = new LinearLayout(this);
+        leiste.setBackgroundColor(BG);
+        leiste.setPadding(dp(12), dp(10), dp(12), dp(14));
+        TextView zu = knopf(this, "Zurück zum Bearbeiten", EM, 0, TX, 14);
+        leiste.addView(zu, weight(1f, -2, 0));
+        w.addView(leiste, new LinearLayout.LayoutParams(-1, -2));
+        zu.setOnClickListener(v -> dlg.dismiss());
+        dlg.setContentView(w);
+        dlg.show();
+    }
+
     void vorlageGross(final File f, final java.util.function.Consumer<File> wahl, final Dialog liste) {
         final Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         LinearLayout w = new LinearLayout(this);
@@ -2069,7 +2091,9 @@ public class MainActivity extends Activity {
                 } catch (Throwable t) { runOnUiThread(() -> toast("Teilen ging nicht")); }
             });
         });
-        az.addView(sp1, weight(1f, -2, 3)); az.addView(wa, weight(1.2f, -2, 3));
+        TextView ans = knopf(this, "Ansehen", PN, LN, TX, 14);
+        ans.setOnClickListener(v -> designVorschau(dv));
+        az.addView(ans, weight(0.9f, -2, 3)); az.addView(sp1, weight(1f, -2, 3)); az.addView(wa, weight(1.2f, -2, 3));
         if (werkstatt) {
             TextView fertig = knopf(this, "Als Motiv übernehmen", EM, 0, TX, 14);
             fertig.setOnClickListener(v -> {
