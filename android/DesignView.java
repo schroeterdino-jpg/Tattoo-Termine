@@ -1071,7 +1071,7 @@ public class DesignView extends View {
             case MotionEvent.ACTION_DOWN: mDx = e.getX(); mDy = e.getY(); mDown = true; break;
             case MotionEvent.ACTION_UP:
                 if (mDown && Math.hypot(e.getX() - mDx, e.getY() - mDy) < Ui.dp(24)) {
-                    armPunkte.add(new float[]{e.getX(), e.getY()});
+                    armPunkte.add(new float[]{(e.getX() - vx) / vz, (e.getY() - vy) / vz});
                     if (armPunkte.size() >= 4) {
                         armMarke = false;
                         Runnable r = armFertig;
@@ -1088,19 +1088,70 @@ public class DesignView extends View {
 
     private void markZeichnen(Canvas c) {
         Paint mp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        mp.setStrokeWidth(Ui.dp(2)); mp.setStyle(Paint.Style.STROKE); mp.setColor(0xFFD4AF37);
+        final float z = 1f / vz;
+        mp.setStrokeWidth(Ui.dp(2) * z); mp.setStyle(Paint.Style.STROKE); mp.setColor(0xFFD4AF37);
         if (armPunkte.size() >= 3) c.drawLine(armPunkte.get(0)[0], armPunkte.get(0)[1], armPunkte.get(2)[0], armPunkte.get(2)[1], mp);
         if (armPunkte.size() >= 4) c.drawLine(armPunkte.get(1)[0], armPunkte.get(1)[1], armPunkte.get(3)[0], armPunkte.get(3)[1], mp);
         mp.setStyle(Paint.Style.FILL);
-        for (float[] q : armPunkte) { mp.setColor(0xFFD4AF37); c.drawCircle(q[0], q[1], Ui.dp(7), mp); }
+        for (float[] q : armPunkte) { mp.setColor(0xFFD4AF37); c.drawCircle(q[0], q[1], Ui.dp(7) * z, mp); }
         String[] tx = {"1/4: linke Armkante OBEN antippen", "2/4: rechte Armkante OBEN antippen", "3/4: linke Armkante UNTEN antippen", "4/4: rechte Armkante UNTEN antippen"};
         String t = tx[Math.min(3, armPunkte.size())];
-        mp.setTextSize(Ui.dp(15)); mp.setFakeBoldText(true);
+        mp.setTextSize(Ui.dp(15) * z); mp.setFakeBoldText(true);
         float tw = mp.measureText(t);
+        float bx = Math.max(bildR.left, -vx / vz), by = Math.max(bildR.top, -vy / vz);
         mp.setColor(0xCC000000);
-        c.drawRect(bildR.left + Ui.dp(6), bildR.top + Ui.dp(6), bildR.left + Ui.dp(18) + tw, bildR.top + Ui.dp(40), mp);
+        c.drawRect(bx + Ui.dp(6) * z, by + Ui.dp(6) * z, bx + Ui.dp(18) * z + tw, by + Ui.dp(40) * z, mp);
         mp.setColor(0xFFD4AF37);
-        c.drawText(t, bildR.left + Ui.dp(12), bildR.top + Ui.dp(29), mp);
+        c.drawText(t, bx + Ui.dp(12) * z, by + Ui.dp(29) * z, mp);
+    }
+
+    /** Sucht die Koerperkanten an beiden Enden des Motivs selbst (fuer Koerper-Vorlagen). */
+    boolean armAuto(Runnable fertig) {
+        Teil t = aktiv();
+        if (t == null || arm == null || bildR.width() < 1f) return false;
+        float sf = bildR.width() / arm.getWidth();
+        int bgc = arm.getPixel(2, 2);
+        float w = t.orig.getWidth(), h = t.orig.getHeight();
+        Matrix m = t.matrix();
+        float[] o = {0, 0, 1, 0, 0, -h * 0.45f, 0, h * 0.45f};
+        m.mapPoints(o);
+        float ux = o[2] - o[0], uy = o[3] - o[1], ul = (float) Math.hypot(ux, uy);
+        if (ul < 1e-3f) return false;
+        ux /= ul; uy /= ul;
+        float maxD = w * t.sc * 0.5f * 1.25f;
+        float[][] ende = {{o[4], o[5]}, {o[6], o[7]}};
+        if (ende[0][1] > ende[1][1]) { float[] x = ende[0]; ende[0] = ende[1]; ende[1] = x; }
+        ArrayList<float[]> pk = new ArrayList<>();
+        for (int e = 0; e < 2; e++) {
+            float[] r = new float[2];
+            for (int sg = 0; sg < 2; sg++) {
+                float d = 0;
+                float dir = sg == 0 ? -1f : 1f;
+                boolean ok = true;
+                for (d = 0; d < maxD; d += 1f) {
+                    int ax = Math.round((ende[e][0] + dir * ux * d - bildR.left) / sf), ay = Math.round((ende[e][1] + dir * uy * d - bildR.top) / sf);
+                    if (ax < 0 || ay < 0 || ax >= arm.getWidth() || ay >= arm.getHeight()) break;
+                    int px = arm.getPixel(ax, ay);
+                    int df = Math.max(Math.abs(((px >> 16) & 255) - ((bgc >> 16) & 255)), Math.max(Math.abs(((px >> 8) & 255) - ((bgc >> 8) & 255)), Math.abs((px & 255) - (bgc & 255))));
+                    if (d == 0 && df < 35) { ok = false; break; }
+                    if (df < 35) break;
+                }
+                if (!ok) return false;
+                r[sg] = d;
+            }
+            // links = kleinerer x-Wert
+            float xa = ende[e][0] - ux * r[0], ya = ende[e][1] - uy * r[0], xb = ende[e][0] + ux * r[1], yb = ende[e][1] + uy * r[1];
+            if (xb < xa) { float tx = xa, ty = ya; xa = xb; ya = yb; xb = tx; yb = ty; }
+            pk.add(new float[]{xa, ya}); pk.add(new float[]{xb, yb});
+        }
+        armPunkte.clear();
+        armPunkte.add(pk.get(0)); armPunkte.add(pk.get(1)); armPunkte.add(pk.get(2)); armPunkte.add(pk.get(3));
+        armMarke = false;
+        boolean ok = wickelFoto();
+        armPunkte.clear();
+        if (ok && fertig != null) post(fertig);
+        invalidate();
+        return ok;
     }
 
     /** Aus den vier Punkten (links oben, rechts oben, links unten, rechts unten) die Armform fuers Foto bauen. */
