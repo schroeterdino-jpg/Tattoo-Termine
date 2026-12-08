@@ -1287,11 +1287,16 @@ public class MainActivity extends Activity {
         } catch (Throwable t) { return null; }
     }
 
+    /** Rand ums Koerperbild: beim ganzen Koerper klein, damit er moeglichst gross im Editor steht. */
+    static int koerperPad(String datei, int w, int h) {
+        return Math.round(Math.max(w, h) * (datei != null && datei.contains("_ganz") ? 0.02f : 0.12f));
+    }
+
     /** Koerperteil auf dunklen Grund legen, mit Rand und Hautton (immer gleiche Groesse pro Satz). */
     Bitmap koerperHintergrund(String datei, int ton) {
         Bitmap k = koerperAsset(datei, 1);
         if (k == null) return null;
-        int pad = Math.round(Math.max(k.getWidth(), k.getHeight()) * 0.12f);
+        int pad = koerperPad(datei, k.getWidth(), k.getHeight());
         Bitmap o = Bitmap.createBitmap(k.getWidth() + 2 * pad, k.getHeight() + 2 * pad, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(o);
         cv.drawColor(0xFF2A2724);
@@ -2253,7 +2258,7 @@ public class MainActivity extends Activity {
             Bitmap b = koerperAsset(koerperDatei(null, satz, k), 1);
             if (b == null) return null;
             int w = b.getWidth(), h = b.getHeight();
-            int pad = Math.round(Math.max(w, h) * 0.12f);
+            int pad = koerperPad(koerperDatei(null, satz, k), w, h);
             int[] px = new int[w * h];
             b.getPixels(px, 0, w, 0, 0, w, h);
             L[k] = new int[h + 2 * pad]; R[k] = new int[h + 2 * pad];
