@@ -176,7 +176,7 @@ public class DesignView extends View {
         invalidate();
     }
 
-    /** Macht aus dem Motiv schwarze Tinte: Linien werden schwarz, Untergrund (hell, dunkel oder grau) wird durchsichtig. */
+    /** Macht aus dem Motiv schwarze Tinte: loest auch ein Tattoo vom Foto der Haut (Haut und Untergrund werden durchsichtig). */
     void tinte() {
         Teil t = aktiv();
         if (t == null) return;
@@ -189,18 +189,54 @@ public class DesignView extends View {
             int p = px[i];
             lum[i] = (0.299f * ((p >> 16) & 255) + 0.587f * ((p >> 8) & 255) + 0.114f * (p & 255)) / 255f;
         }
-        // Untergrund = typische Helligkeit am Rand
-        float[] rand = new float[2 * (w + h)]; int k = 0;
-        for (int x = 0; x < w; x++) { rand[k++] = lum[x]; rand[k++] = lum[(h - 1) * w + x]; }
-        for (int y = 0; y < h; y++) { rand[k++] = lum[y * w]; rand[k++] = lum[y * w + w - 1]; }
-        java.util.Arrays.sort(rand);
-        float bgL = rand[rand.length / 2];
-        boolean hellLinien = bgL < 0.5f;
+        int bs = Math.max(4, Math.round(Math.max(w, h) / 150f));
+        int bw = (w + bs - 1) / bs, bh = (h + bs - 1) / bs;
+        float[] mx = new float[bw * bh], mn = new float[bw * bh];
+        java.util.Arrays.fill(mx, 0f); java.util.Arrays.fill(mn, 1f);
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int bi = (y / bs) * bw + (x / bs);
+            float l = lum[y * w + x];
+            if (l > mx[bi]) mx[bi] = l;
+            if (l < mn[bi]) mn[bi] = l;
+        }
+        // 5x5 Bloecke ausbreiten: so gross ist die "Umgebung"
+        float[] mx2 = new float[bw * bh], mn2 = new float[bw * bh];
+        for (int by = 0; by < bh; by++) for (int bx = 0; bx < bw; bx++) {
+            float a = 0f, b = 1f;
+            for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) {
+                int yy = Math.max(0, Math.min(bh - 1, by + dy)), xx = Math.max(0, Math.min(bw - 1, bx + dx));
+                a = Math.max(a, mx[yy * bw + xx]); b = Math.min(b, mn[yy * bw + xx]);
+            }
+            mx2[by * bw + bx] = a; mn2[by * bw + bx] = b;
+        }
+        float[] dd = new float[w * h], dl = new float[w * h];
+        int cD = 0, cL = 0;
+        for (int y = 0; y < h; y++) {
+            float fy = Math.max(0f, Math.min(bh - 1f, (y + 0.5f) / bs - 0.5f)); int y0 = (int) fy, y1 = Math.min(bh - 1, y0 + 1); float ty = fy - y0;
+            for (int x = 0; x < w; x++) {
+                float fx = Math.max(0f, Math.min(bw - 1f, (x + 0.5f) / bs - 0.5f)); int x0 = (int) fx, x1 = Math.min(bw - 1, x0 + 1); float tx = fx - x0;
+                float bmx = (mx2[y0 * bw + x0] * (1 - tx) + mx2[y0 * bw + x1] * tx) * (1 - ty) + (mx2[y1 * bw + x0] * (1 - tx) + mx2[y1 * bw + x1] * tx) * ty;
+                float bmn = (mn2[y0 * bw + x0] * (1 - tx) + mn2[y0 * bw + x1] * tx) * (1 - ty) + (mn2[y1 * bw + x0] * (1 - tx) + mn2[y1 * bw + x1] * tx) * ty;
+                int i = y * w + x;
+                dd[i] = bmx - lum[i]; dl[i] = lum[i] - bmn;
+                if (dd[i] > 0.25f) cD++;
+                if (dl[i] > 0.25f) cL++;
+            }
+        }
+        // Tinte ist immer die kleinere Flaeche: dunkle Linien auf heller Haut oder helle Linien auf dunklem Grund
+        boolean dunkel = cD <= cL;
+        float[] sort = lum.clone();
+        java.util.Arrays.sort(sort);
+        float med = sort[sort.length / 2];
+        float[] d = dunkel ? dd : dl;
         for (int i = 0; i < px.length; i++) {
-            float d = hellLinien ? lum[i] - bgL : bgL - lum[i];
-            float ink = Math.max(0f, Math.min(1f, (d - 0.22f) / 0.40f));
-            int a = Math.round(ink * ((px[i] >>> 24)));
-            px[i] = a << 24;
+            float loc = Math.max(0f, Math.min(1f, (d[i] - 0.10f) / 0.35f));
+            float ab = dunkel
+                    ? Math.max(0f, Math.min(1f, (med * 0.55f - lum[i]) / (med * 0.3f)))
+                    : Math.max(0f, Math.min(1f, (lum[i] - (med + (1f - med) * 0.45f)) / ((1f - med) * 0.3f)));
+            float ink = Math.max(loc, ab);
+            int al = Math.round(ink * (px[i] >>> 24));
+            px[i] = al << 24;
         }
         t.orig = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
         t.anzeige = anzeigeVon(t);
