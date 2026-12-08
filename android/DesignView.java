@@ -542,7 +542,7 @@ public class DesignView extends View {
     }
 
     private Bitmap kLayer;
-    private Bitmap fcAnz; private boolean[] fcBlk; private boolean[][] fcBd = new boolean[4][];
+    private Bitmap fcAnz; private boolean[] fcBlk; private boolean[][] fcBd = new boolean[4][]; private boolean[] fcBd1;
     private boolean kMaskFail;
     private int kMaskTry;
     private static final String G_LINIE = "Auf die Linie getippt. Bitte in die Fläche tippen.";
@@ -698,7 +698,7 @@ public class DesignView extends View {
                 blk0[i] = lm[i] < 0.45f || lm[i] < mean - 0.07f;
             }
         }
-            fcBlk = blk0; fcBd = new boolean[4][]; fcAnz = t.anzeige;
+            fcBlk = blk0; fcBd = new boolean[4][]; fcBd1 = null; fcAnz = t.anzeige;
         }
         final boolean[] blk = fcBlk;
         // Erst genau, dann immer grosszuegiger Luecken in den Linien schliessen
@@ -743,12 +743,62 @@ public class DesignView extends View {
         return null;
     }
 
+    /** Fuer kleine oder offene Flaechen: Fuellen nur im Umkreis R um den Punkt, begrenzt von den (fein erkannten) Linien. */
+    private boolean[] flaecheNah(Teil t, int sx, int sy, float R) {
+        int w = t.anzeige.getWidth(), h = t.anzeige.getHeight();
+        if (fcBd1 == null) fcBd1 = erweitern(fcBlk, w, h, 1);
+        boolean[] bd = fcBd1;
+        boolean[] fill = new boolean[w * h];
+        int px0 = sx, py0 = sy;
+        if (bd[sy * w + sx]) {
+            float best = 1e9f; boolean ok = false;
+            for (int dy = -8; dy <= 8; dy++) for (int dx = -8; dx <= 8; dx++) {
+                int x2 = sx + dx, y2 = sy + dy;
+                if (x2 < 0 || y2 < 0 || x2 >= w || y2 >= h || bd[y2 * w + x2]) continue;
+                float d = dx * dx + dy * dy;
+                if (d < best) { best = d; px0 = x2; py0 = y2; ok = true; }
+            }
+            if (!ok) {
+                // mitten in dichter Zeichnung: eine Scheibe Farbe unter die Linien legen
+                float rr = 0.7f * R;
+                for (int y = Math.max(0, (int) (sy - rr)); y <= Math.min(h - 1, (int) (sy + rr)); y++)
+                    for (int x = Math.max(0, (int) (sx - rr)); x <= Math.min(w - 1, (int) (sx + rr)); x++)
+                        if ((x - sx) * (x - sx) + (y - sy) * (y - sy) <= rr * rr) fill[y * w + x] = true;
+                return fill;
+            }
+        }
+        float R2 = R * R;
+        int[] stack = new int[w * h];
+        int sp0 = 0;
+        stack[sp0++] = py0 * w + px0; fill[py0 * w + px0] = true;
+        while (sp0 > 0) {
+            int i = stack[--sp0];
+            int xx = i % w, yy = i / w;
+            for (int k = 0; k < 4; k++) {
+                int x2 = xx + (k == 0 ? -1 : k == 1 ? 1 : 0), y2 = yy + (k == 2 ? -1 : k == 3 ? 1 : 0);
+                if (x2 < 0 || y2 < 0 || x2 >= w || y2 >= h) continue;
+                int j = y2 * w + x2;
+                if (fill[j] || bd[j]) continue;
+                if ((x2 - sx) * (x2 - sx) + (y2 - sy) * (y2 - sy) > R2) continue;
+                fill[j] = true; stack[sp0++] = j;
+            }
+        }
+        return erweitern(fill, w, h, 1);
+    }
+
     /** Antippen: die Flaeche bis zu den dunklen Linien des Motivs fuellen. */
     private void fuellen(Teil t, float x, float y) {
         float[] q = kLokal(t, x, y);
         if (q == null) return;
         String[] grund = new String[1];
-        boolean[] fd = flaeche(t, Math.round(q[0] - 0.5f), Math.round(q[1] - 0.5f), grund, false);
+        int sx = Math.round(q[0] - 0.5f), sy = Math.round(q[1] - 0.5f);
+        boolean[] fd = flaeche(t, sx, sy, grund, false);
+        if (fd == null && fcBlk != null && fcAnz == t.anzeige && sx >= 0 && sy >= 0 && sx < t.anzeige.getWidth() && sy < t.anzeige.getHeight()) {
+            // offene oder winzige Flaeche: nur im Umkreis (Pinselgroesse) bis zu den Linien fuellen
+            float R = Math.max(10f, 1.5f * Ui.dp(kGroesse) / (t.sc * vz));
+            fd = flaecheNah(t, sx, sy, R);
+            if (fd != null) meldung("Kleine oder offene Fläche: gefüllt im Umkreis der Pinselgröße");
+        }
         if (fd == null) { meldung(grund[0] == null ? "Hier ging das Füllen nicht." : grund[0]); return; }
         int w = t.anzeige.getWidth(), h = t.anzeige.getHeight();
         merke();
