@@ -77,6 +77,16 @@ public class DesignView extends View {
     private float vz = 1f, vx = 0f, vy = 0f, vld = 0f, vlx, vly;
 
     void ansichtZurueck() { vz = 1f; vx = 0f; vy = 0f; invalidate(); }
+    /** Vergroessert die Ansicht und zentriert das gewaehlte Motiv. */
+    void ansichtAufMotiv(float z) {
+        Teil t = aktiv();
+        if (t == null || getWidth() == 0) return;
+        vz = z;
+        vx = getWidth() / 2f - t.cx * vz;
+        vy = getHeight() / 2f - t.cy * vz;
+        ansichtKlemmen();
+        invalidate();
+    }
     boolean ansichtGezoomt() { return vz > 1.01f; }
 
     private void ansichtKlemmen() {

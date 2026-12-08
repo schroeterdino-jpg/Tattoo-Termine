@@ -1950,6 +1950,7 @@ public class MainActivity extends Activity {
         });
         zoom.setOnClickListener(v -> {
             dv.ansichtModus = !dv.ansichtModus;
+            if (dv.ansichtModus && !dv.ansichtGezoomt()) dv.ansichtAufMotiv(2.6f);
             schalter(zoom, dv.ansichtModus);
             if (!dv.ansichtModus && dv.ansichtGezoomt()) { /* Ansicht bleibt, Motiv wieder bearbeitbar */ }
             hinweis.setText(dv.ansichtModus ? "ZOOM AN · MIT ZWEI FINGERN GROSS ZIEHEN, MIT EINEM FINGER VERSCHIEBEN · NOCHMAL TIPPEN = ZURÜCK ZUM BEARBEITEN" : "ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN");
