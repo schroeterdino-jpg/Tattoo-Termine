@@ -542,6 +542,7 @@ public class DesignView extends View {
     }
 
     private Bitmap kLayer;
+    private Bitmap fcAnz; private boolean[] fcBlk; private boolean[][] fcBd = new boolean[4][];
     private boolean kMaskFail;
     private int kMaskTry;
     private static final String G_LINIE = "Auf die Linie getippt. Bitte in die Fläche tippen.";
@@ -567,7 +568,11 @@ public class DesignView extends View {
         if (kWerk != 4 && kMask == null && !kMaskFail) {
             String[] g = new String[1];
             boolean[] m = flaeche(t, Math.round(q[0] - 0.5f), Math.round(q[1] - 0.5f), g, true);
-            if (m != null) kMask = m;
+            if (m != null) {
+                int cnt = 0;
+                for (boolean bb : m) if (bb) cnt++;
+                if (cnt < 3f * Math.PI * r * r) kMaskFail = true; else kMask = m;   // winzige Flaeche: Schutz bringt nichts
+            }
             else if (G_LINIE.equals(g[0]) && ++kMaskTry < 40) { kLx = q[0]; kLy = q[1]; return; }
             else kMaskFail = true;
         }
@@ -666,9 +671,10 @@ public class DesignView extends View {
     private boolean[] flaeche(Teil t, int sx, int sy, String[] grund, boolean strikt) {
         int w = t.anzeige.getWidth(), h = t.anzeige.getHeight();
         if (sx < 0 || sy < 0 || sx >= w || sy >= h) { if (grund != null) grund[0] = "Da ist kein Motiv. In das Motiv tippen."; return null; }
+        if (fcAnz != t.anzeige || fcBlk == null) {
         int[] ap = new int[w * h];
         t.anzeige.getPixels(ap, 0, w, 0, 0, w, h);
-        boolean[] blk = new boolean[w * h];
+        boolean[] blk0 = new boolean[w * h];
         float[] lm = new float[w * h];
         for (int i = 0; i < ap.length; i++) {
             int p = ap[i];
@@ -689,17 +695,24 @@ public class DesignView extends View {
                 int xa = Math.max(0, x - wr), xb = Math.min(w, x + wr + 1);
                 double sum = ig[yb * (w + 1) + xb] - ig[ya * (w + 1) + xb] - ig[yb * (w + 1) + xa] + ig[ya * (w + 1) + xa];
                 float mean = (float) (sum / ((xb - xa) * (yb - ya)));
-                blk[i] = lm[i] < 0.45f || lm[i] < mean - 0.07f;
+                blk0[i] = lm[i] < 0.45f || lm[i] < mean - 0.07f;
             }
         }
+            fcBlk = blk0; fcBd = new boolean[4][]; fcAnz = t.anzeige;
+        }
+        final boolean[] blk = fcBlk;
         // Erst genau, dann immer grosszuegiger Luecken in den Linien schliessen
         float[] teiler = {500f, 220f, 110f, 65f};
         String letzter = "Die Fläche ist nicht geschlossen (Lücke in der Linie).";
-        for (float tl : teiler) {
-            int rr = Math.max(1, Math.round(Math.max(w, h) / tl));
-            boolean[] bd = erweitern(blk, w, h, rr);
+        for (int li = 0; li < teiler.length; li++) {
+            int rr = Math.max(1, Math.round(Math.max(w, h) / teiler[li]));
+            if (fcBd[li] == null) fcBd[li] = erweitern(blk, w, h, rr);
+            boolean[] bd = fcBd[li];
             int px0 = sx, py0 = sy;
-            if (bd[py0 * w + px0] && strikt) { letzter = G_LINIE; continue; }
+            if (bd[py0 * w + px0] && strikt) {
+                if (li == 0) { if (grund != null) grund[0] = G_LINIE; return null; }   // wirklich auf der Linie
+                break;                                                              // sonst: Fläche war offen
+            }
             if (bd[py0 * w + px0]) {
                 boolean ok = false;
                 int R = 4 * rr + 4;
