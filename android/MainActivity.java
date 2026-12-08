@@ -2095,21 +2095,23 @@ public class MainActivity extends Activity {
                 }
                 kPanel.addView(zeile, lp(-1, -2, 0, r == 0 ? 6 : 0, 0, 0));
             }
+            final TextView[] lbRef = new TextView[1];
             String[] sn = {"GRÖSSE", "STÄRKE"};
             int[] sstart = {20, 100};
             for (int k = 0; k < 2; k++) {
                 final int kk = k;
                 LinearLayout sz = new LinearLayout(this);
                 sz.setGravity(Gravity.CENTER_VERTICAL);
-                TextView lb = tv(this, sn[k], 11, GR, true);
-                sz.addView(lb, new LinearLayout.LayoutParams(dp(70), -2));
+                TextView lb = tv(this, k == 1 ? "STÄRKE 100 %" : sn[k], 11, GR, true);
+                if (k == 1) lbRef[0] = lb;
+                sz.addView(lb, new LinearLayout.LayoutParams(dp(100), -2));
                 SeekBar sk = new SeekBar(this);
                 sk.setMax(100); sk.setProgress(sstart[k]);
                 sk.setProgressTintList(ColorStateList.valueOf(EM)); sk.setThumbTintList(ColorStateList.valueOf(TX));
-                if (k == 0) dv.kGroesse = 3f + 0.37f * sstart[k]; else dv.kDeck = 0.15f + 0.85f * sstart[k] / 100f;
+                if (k == 0) dv.kGroesse = 3f + 0.37f * sstart[k]; else dv.kDeck = 0.04f + 0.96f * (sstart[k] / 100f) * (sstart[k] / 100f);
                 sk.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                     public void onProgressChanged(SeekBar s2, int p, boolean u) {
-                        if (kk == 0) dv.kGroesse = 3f + 0.37f * p; else dv.kDeck = 0.15f + 0.85f * p / 100f;
+                        if (kk == 0) dv.kGroesse = 3f + 0.37f * p; else { dv.kDeck = 0.04f + 0.96f * (p / 100f) * (p / 100f); lbRef[0].setText("STÄRKE " + Math.round(dv.kDeck * 100) + " %"); }
                     }
                     public void onStartTrackingTouch(SeekBar s2) { }
                     public void onStopTrackingTouch(SeekBar s2) { }
