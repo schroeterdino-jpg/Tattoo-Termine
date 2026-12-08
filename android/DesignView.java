@@ -653,34 +653,41 @@ public class DesignView extends View {
             float l = (0.299f * ((p >> 16) & 255) + 0.587f * ((p >> 8) & 255) + 0.114f * (p & 255)) / 255f;
             blk[i] = (p >>> 24) >= 110 && l < 0.55f;
         }
-        int rr = Math.max(1, Math.round(Math.max(w, h) / 500f));
-        boolean[] bd = erweitern(blk, w, h, rr);
-        if (bd[sy * w + sx]) {
-            // knapp neben der Linie: naechste freie Stelle in der Naehe nehmen
-            boolean ok = false;
-            int R = 4 * rr + 4;
-            for (int d = 1; d <= R && !ok; d++) for (int dy = -d; dy <= d && !ok; dy++) for (int dx = -d; dx <= d && !ok; dx++) {
-                if (Math.max(Math.abs(dx), Math.abs(dy)) != d) continue;
-                int x2 = sx + dx, y2 = sy + dy;
-                if (x2 >= 0 && y2 >= 0 && x2 < w && y2 < h && !bd[y2 * w + x2]) { sx = x2; sy = y2; ok = true; }
+        // Erst genau, dann immer grosszuegiger Luecken in den Linien schliessen
+        float[] teiler = {500f, 220f, 110f};
+        String letzter = "Die Fläche ist nicht geschlossen (Lücke in der Linie).";
+        for (float tl : teiler) {
+            int rr = Math.max(1, Math.round(Math.max(w, h) / tl));
+            boolean[] bd = erweitern(blk, w, h, rr);
+            int px0 = sx, py0 = sy;
+            if (bd[py0 * w + px0]) {
+                boolean ok = false;
+                int R = 4 * rr + 4;
+                for (int d = 1; d <= R && !ok; d++) for (int dy = -d; dy <= d && !ok; dy++) for (int dx = -d; dx <= d && !ok; dx++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dy)) != d) continue;
+                    int x2 = sx + dx, y2 = sy + dy;
+                    if (x2 >= 0 && y2 >= 0 && x2 < w && y2 < h && !bd[y2 * w + x2]) { px0 = x2; py0 = y2; ok = true; }
+                }
+                if (!ok) { letzter = "Auf die Linie getippt. Bitte in die Fläche tippen."; continue; }
             }
-            if (!ok) { if (grund != null) grund[0] = "Auf die Linie getippt. Bitte in die Fläche tippen."; return null; }
+            boolean[] fill = new boolean[w * h];
+            int[] stack = new int[w * h];
+            int sp0 = 0, cnt = 0;
+            stack[sp0++] = py0 * w + px0; fill[py0 * w + px0] = true;
+            while (sp0 > 0) {
+                int i = stack[--sp0];
+                cnt++;
+                int xx = i % w, yy = i / w;
+                if (xx > 0 && !fill[i - 1] && !bd[i - 1]) { fill[i - 1] = true; stack[sp0++] = i - 1; }
+                if (xx < w - 1 && !fill[i + 1] && !bd[i + 1]) { fill[i + 1] = true; stack[sp0++] = i + 1; }
+                if (yy > 0 && !fill[i - w] && !bd[i - w]) { fill[i - w] = true; stack[sp0++] = i - w; }
+                if (yy < h - 1 && !fill[i + w] && !bd[i + w]) { fill[i + w] = true; stack[sp0++] = i + w; }
+            }
+            if (cnt > 0.4f * w * h) { letzter = "Die Fläche ist nicht geschlossen (Lücke in der Linie)."; continue; }
+            return erweitern(fill, w, h, rr);
         }
-        boolean[] fill = new boolean[w * h];
-        int[] stack = new int[w * h];
-        int sp0 = 0, cnt = 0;
-        stack[sp0++] = sy * w + sx; fill[sy * w + sx] = true;
-        while (sp0 > 0) {
-            int i = stack[--sp0];
-            cnt++;
-            int xx = i % w, yy = i / w;
-            if (xx > 0 && !fill[i - 1] && !bd[i - 1]) { fill[i - 1] = true; stack[sp0++] = i - 1; }
-            if (xx < w - 1 && !fill[i + 1] && !bd[i + 1]) { fill[i + 1] = true; stack[sp0++] = i + 1; }
-            if (yy > 0 && !fill[i - w] && !bd[i - w]) { fill[i - w] = true; stack[sp0++] = i - w; }
-            if (yy < h - 1 && !fill[i + w] && !bd[i + w]) { fill[i + w] = true; stack[sp0++] = i + w; }
-        }
-        if (cnt > 0.4f * w * h) { if (grund != null) grund[0] = "Die Fläche ist nicht geschlossen (Lücke in der Linie)."; return null; }
-        return erweitern(fill, w, h, rr);
+        if (grund != null) grund[0] = letzter;
+        return null;
     }
 
     /** Antippen: die Flaeche bis zu den dunklen Linien des Motivs fuellen. */
