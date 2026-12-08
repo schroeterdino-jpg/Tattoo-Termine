@@ -547,34 +547,67 @@ public class DesignView extends View {
     private int kMaskTry;
     private static final String G_LINIE = "Auf die Linie getippt. Bitte in die Fläche tippen.";
 
+    private void kReach(Teil t, float cx, float cy, float R) {
+        int w = t.orig.getWidth(), h = t.orig.getHeight();
+        boolean[] bd = fcBd1;
+        if (bd == null || kMask == null) return;
+        int sx = Math.round(cx - 0.5f), sy = Math.round(cy - 0.5f);
+        if (sx < 0 || sy < 0 || sx >= w || sy >= h) return;
+        if (bd[sy * w + sx]) {
+            boolean ok = false;
+            for (int dy = -2; dy <= 2 && !ok; dy++) for (int dx = -2; dx <= 2 && !ok; dx++) {
+                int x2 = sx + dx, y2 = sy + dy;
+                if (x2 >= 0 && y2 >= 0 && x2 < w && y2 < h && !bd[y2 * w + x2]) { sx = x2; sy = y2; ok = true; }
+            }
+            if (!ok) return;
+        }
+        int Ri = (int) Math.ceil(R), bw = 2 * Ri + 1;
+        int ox = sx - Ri, oy = sy - Ri;
+        boolean[] vis = new boolean[bw * bw];
+        int[] st = new int[bw * bw];
+        int sp = 0;
+        st[sp++] = sy * w + sx; vis[(sy - oy) * bw + (sx - ox)] = true;
+        float R2 = R * R;
+        while (sp > 0) {
+            int i = st[--sp];
+            int x = i % w, y = i / w;
+            kMask[i] = true;
+            for (int k = 0; k < 4; k++) {
+                int x2 = x + (k == 0 ? -1 : k == 1 ? 1 : 0), y2 = y + (k == 2 ? -1 : k == 3 ? 1 : 0);
+                if (x2 < 0 || y2 < 0 || x2 >= w || y2 >= h) continue;
+                int j = y2 * w + x2;
+                if ((x2 - sx) * (x2 - sx) + (y2 - sy) * (y2 - sy) > R2) continue;
+                int vi = (y2 - oy) * bw + (x2 - ox);
+                if (vis[vi]) continue;
+                vis[vi] = true;
+                if (bd[j]) { kMask[j] = true; continue; }   // Linienrand: Farbe darf bis unter die Linie
+                st[sp++] = j;
+            }
+        }
+    }
+
     private void malen(Teil t, float x, float y, boolean neu) {
         float[] q = kLokal(t, x, y);
         if (q == null) return;
         int w = t.orig.getWidth(), h = t.orig.getHeight();
         if (neu) {
             merke(); farbeBereit(t); kLx = -1;
-            kMask = null; kBasis = null; kLayer = null; kMaskFail = false; kMaskTry = 0;
+            kMask = null; kBasis = null; kLayer = null;
             if (kWerk != 4) {
                 kBasis = new int[w * h];
                 t.farbe.getPixels(kBasis, 0, w, 0, 0, w, h);
                 kLayer = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                if (kSchutz && cacheBereit(t)) kMask = new boolean[w * h];
             }
-            if (!kSchutz || kWerk == 4) kMaskFail = true;
         }
         if (t.farbe == null) return;
         float r = Math.max(0.8f, Ui.dp(kGroesse) / (t.sc * vz));
         float x0 = kLx < 0 ? q[0] : kLx, y0 = kLx < 0 ? q[1] : kLy;
-        // Linien schuetzen: erst losmalen, wenn der Finger in einer Flaeche steht (nicht auf der Linie)
-        if (kWerk != 4 && kMask == null && !kMaskFail) {
-            String[] g = new String[1];
-            boolean[] m = flaeche(t, Math.round(q[0] - 0.5f), Math.round(q[1] - 0.5f), g, true);
-            if (m != null) {
-                int cnt = 0;
-                for (boolean bb : m) if (bb) cnt++;
-                if (cnt < 3f * Math.PI * r * r) kMaskFail = true; else kMask = m;   // winzige Flaeche: Schutz bringt nichts
-            }
-            else if (G_LINIE.equals(g[0]) && ++kMaskTry < 40) { kLx = q[0]; kLy = q[1]; return; }
-            else kMaskFail = true;
+        // Linien schuetzen: an jeder Pinselstelle nur die Pixel freigeben, die ohne Ueberqueren einer Linie erreichbar sind
+        if (kMask != null) {
+            float stp = Math.max(0.8f, r * 0.4f);
+            int ns = Math.max(1, (int) (Math.hypot(q[0] - x0, q[1] - y0) / stp));
+            for (int i = 1; i <= ns; i++) kReach(t, x0 + (q[0] - x0) * i / ns, y0 + (q[1] - y0) * i / ns, r * 1.12f + 1f);
         }
         Canvas c = new Canvas(kWerk == 4 ? t.farbe : kLayer);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -608,8 +641,8 @@ public class DesignView extends View {
         }
         if (kWerk != 4 && kLayer != null && kBasis != null) {
             // Strich mit der gewaehlten Staerke auftragen: ein Strich wird nie dunkler als die Staerke (wie beim Fuellen)
-            int bx0 = Math.max(0, (int) Math.floor(Math.min(x0, q[0]) - r - 3)), bx1 = Math.min(w - 1, (int) Math.ceil(Math.max(x0, q[0]) + r + 3));
-            int by0 = Math.max(0, (int) Math.floor(Math.min(y0, q[1]) - r - 3)), by1 = Math.min(h - 1, (int) Math.ceil(Math.max(y0, q[1]) + r + 3));
+            int bx0 = Math.max(0, (int) Math.floor(Math.min(x0, q[0]) - r * 1.15f - 4)), bx1 = Math.min(w - 1, (int) Math.ceil(Math.max(x0, q[0]) + r * 1.15f + 4));
+            int by0 = Math.max(0, (int) Math.floor(Math.min(y0, q[1]) - r * 1.15f - 4)), by1 = Math.min(h - 1, (int) Math.ceil(Math.max(y0, q[1]) + r * 1.15f + 4));
             int bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
             if (bw > 0 && bh > 0) {
                 int[] lp = new int[bw * bh];
@@ -668,9 +701,9 @@ public class DesignView extends View {
     }
 
     /** Die Flaeche um einen Punkt, begrenzt von den dunklen Linien des Motivs (etwas unter die Linie hinein). null = keine geschlossene Flaeche. */
-    private boolean[] flaeche(Teil t, int sx, int sy, String[] grund, boolean strikt) {
+    /** Linien des Motivs einmal pro Bild berechnen (Zwischenspeicher). */
+    private boolean cacheBereit(Teil t) {
         int w = t.anzeige.getWidth(), h = t.anzeige.getHeight();
-        if (sx < 0 || sy < 0 || sx >= w || sy >= h) { if (grund != null) grund[0] = "Da ist kein Motiv. In das Motiv tippen."; return null; }
         if (fcAnz != t.anzeige || fcBlk == null) {
         int[] ap = new int[w * h];
         t.anzeige.getPixels(ap, 0, w, 0, 0, w, h);
@@ -700,6 +733,14 @@ public class DesignView extends View {
         }
             fcBlk = blk0; fcBd = new boolean[4][]; fcBd1 = null; fcAnz = t.anzeige;
         }
+        if (fcBd1 == null) fcBd1 = erweitern(fcBlk, w, h, 1);
+        return fcBlk != null;
+    }
+
+    private boolean[] flaeche(Teil t, int sx, int sy, String[] grund, boolean strikt) {
+        int w = t.anzeige.getWidth(), h = t.anzeige.getHeight();
+        if (sx < 0 || sy < 0 || sx >= w || sy >= h) { if (grund != null) grund[0] = "Da ist kein Motiv. In das Motiv tippen."; return null; }
+        if (!cacheBereit(t)) return null;
         final boolean[] blk = fcBlk;
         // Erst genau, dann immer grosszuegiger Luecken in den Linien schliessen
         float[] teiler = {500f, 220f, 110f, 65f};
