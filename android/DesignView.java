@@ -20,7 +20,7 @@ public class DesignView extends View {
     static final int G = 17;
 
     static class Teil {
-        Bitmap orig, anzeige;
+        Bitmap orig, anzeige, farbe;
         float cx, cy, sc = 1, rot = 0;
         boolean sw = false;
         final float[] gitter = new float[G * G * 2];
@@ -266,38 +266,6 @@ public class DesignView extends View {
         invalidate();
     }
 
-    /** Motiv in einer Farbe einfaerben (Form bleibt). Ein deckendes Bild wird dabei nach Helligkeit zur Tinte. */
-    void einfaerben(int farbe) {
-        Teil t = aktiv();
-        if (t == null) return;
-        merke();
-        int w = t.orig.getWidth(), h = t.orig.getHeight();
-        int[] px = new int[w * h];
-        t.orig.getPixels(px, 0, w, 0, 0, w, h);
-        int opak = 0; double sum = 0;
-        float[] lum = new float[px.length];
-        for (int i = 0; i < px.length; i++) {
-            int p = px[i];
-            lum[i] = (0.299f * ((p >> 16) & 255) + 0.587f * ((p >> 8) & 255) + 0.114f * (p & 255)) / 255f;
-            sum += lum[i];
-            if ((p >>> 24) > 200) opak++;
-        }
-        boolean flach = opak > 0.9 * px.length;
-        boolean dunkelTinte = sum / px.length >= 0.4;
-        for (int i = 0; i < px.length; i++) {
-            int a = px[i] >>> 24;
-            if (flach) {
-                float ink = dunkelTinte ? 1f - lum[i] : lum[i];
-                ink = Math.max(0f, Math.min(1f, (ink - 0.08f) / 0.8f));
-                a = Math.round(ink * a);
-            }
-            px[i] = (a << 24) | (farbe & 0xFFFFFF);
-        }
-        t.orig = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
-        t.anzeige = anzeigeVon(t);
-        invalidate();
-    }
-
     /** Hell und Dunkel des gewaehlten Motivs tauschen (weisse Linien werden schwarz). */
     void umkehren() {
         Teil t = aktiv();
@@ -490,7 +458,7 @@ public class DesignView extends View {
 
     void merke() {
         ArrayList<Object[]> l = new ArrayList<>();
-        for (Teil t : teile) l.add(new Object[]{t, t.orig, t.anzeige, t.cx, t.cy, t.sc, t.rot, t.sw, t.gitter.clone(), t.verzerrt});
+        for (Teil t : teile) l.add(new Object[]{t, t.orig, t.anzeige, t.cx, t.cy, t.sc, t.rot, t.sw, t.gitter.clone(), t.verzerrt, t.farbe});
         stand.add(new Object[]{l, sel, new ArrayList<>(striche)});
         if (stand.size() > 30) stand.remove(0);
     }
@@ -509,6 +477,7 @@ public class DesignView extends View {
             t.sw = (Boolean) o[7];
             System.arraycopy((float[]) o[8], 0, t.gitter, 0, t.gitter.length);
             t.verzerrt = (Boolean) o[9];
+            t.farbe = (Bitmap) o[10];
             teile.add(t);
         }
         sel = Math.min((Integer) s0[1], Math.max(0, teile.size() - 1));
@@ -516,6 +485,164 @@ public class DesignView extends View {
         striche.addAll((ArrayList<Strich>) s0[2]);
         invalidate();
         return true;
+    }
+
+    // ---- Kolorieren: Farbe auf einer eigenen Ebene unter den Linien des Motivs
+    boolean kolorieren = false;
+    int kWerk = 0;                 // 0 Fuellen, 1 Pinsel hart, 2 weich, 3 Spruehen, 4 Farbe weg
+    int kFarbe = 0xFFD0202A;
+    float kGroesse = 10f, kDeck = 1f;
+    private float kLx = -1, kLy = -1, kx0, ky0;
+    private boolean kDown, kMoved;
+    private final java.util.Random kRnd = new java.util.Random();
+
+    private float[] kLokal(Teil t, float x, float y) {
+        Matrix inv = new Matrix();
+        if (!t.matrix().invert(inv)) return null;
+        float[] q = {x, y};
+        inv.mapPoints(q);
+        return new float[]{q[0] + t.orig.getWidth() / 2f, q[1] + t.orig.getHeight() / 2f};
+    }
+
+    private boolean kTouch(MotionEvent e) {
+        Teil t0 = aktiv();
+        if (t0 == null) return false;
+        if (e.getPointerCount() >= 2) { kLx = -1; return true; }
+        float x = e.getX(), y = e.getY();
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                kDown = true; kMoved = false; kx0 = x; ky0 = y;
+                if (kWerk != 0) malen(t0, x, y, true);
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (Math.hypot(x - kx0, y - ky0) > Ui.dp(10)) kMoved = true;
+                if (kWerk != 0 && kDown) malen(t0, x, y, false);
+                break;
+            case MotionEvent.ACTION_UP:
+                if (kWerk == 0 && kDown && !kMoved) fuellen(t0, x, y);
+                kDown = false; kLx = -1;
+                break;
+            default: kLx = -1;
+        }
+        invalidate();
+        return true;
+    }
+
+    private void farbeBereit(Teil t) {
+        int w = t.orig.getWidth(), h = t.orig.getHeight();
+        if (t.farbe == null || t.farbe.getWidth() != w || t.farbe.getHeight() != h) t.farbe = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        else t.farbe = t.farbe.copy(Bitmap.Config.ARGB_8888, true);   // alte Ebene bleibt fuer Rueckgaengig
+    }
+
+    private void malen(Teil t, float x, float y, boolean neu) {
+        float[] q = kLokal(t, x, y);
+        if (q == null) return;
+        if (neu) { merke(); farbeBereit(t); kLx = -1; }
+        if (t.farbe == null) return;
+        float r = Math.max(1f, Ui.dp(kGroesse) / t.sc);
+        int a = Math.round(255f * kDeck);
+        Canvas c = new Canvas(t.farbe);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        int rgb = kFarbe & 0xFFFFFF;
+        float x0 = kLx < 0 ? q[0] : kLx, y0 = kLx < 0 ? q[1] : kLy;
+        float dist = (float) Math.hypot(q[0] - x0, q[1] - y0);
+        float step = Math.max(0.6f, r * (kWerk == 2 ? 0.2f : kWerk == 3 ? 0.5f : 0.25f));
+        int n = Math.max(1, (int) (dist / step));
+        if (kWerk == 1) {
+            p.setColor((a << 24) | rgb); p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeWidth(2f * r);
+            if (dist < 0.01f) { p.setStyle(Paint.Style.FILL); c.drawCircle(q[0], q[1], r, p); }
+            else c.drawLine(x0, y0, q[0], q[1], p);
+        } else if (kWerk == 4) {
+            p.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
+            p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeWidth(2f * r);
+            if (dist < 0.01f) { p.setStyle(Paint.Style.FILL); c.drawCircle(q[0], q[1], r, p); }
+            else c.drawLine(x0, y0, q[0], q[1], p);
+        } else {
+            for (int i = 1; i <= n; i++) {
+                float cx = x0 + (q[0] - x0) * i / n, cy = y0 + (q[1] - y0) * i / n;
+                if (kWerk == 2) {
+                    int c1 = (Math.max(2, Math.round(a * 0.22f)) << 24) | rgb;
+                    p.setShader(new android.graphics.RadialGradient(cx, cy, r, new int[]{c1, rgb}, null, android.graphics.Shader.TileMode.CLAMP));
+                    c.drawCircle(cx, cy, r, p);
+                } else {
+                    p.setShader(null); p.setColor((a << 24) | rgb);
+                    int k = Math.max(4, Math.min(40, Math.round(r * 0.9f)));
+                    for (int j = 0; j < k; j++) {
+                        double ang = kRnd.nextDouble() * Math.PI * 2, d = Math.sqrt(kRnd.nextDouble()) * r;
+                        float rr = Math.max(0.6f, r * 0.07f * (0.5f + kRnd.nextFloat()));
+                        c.drawCircle(cx + (float) (Math.cos(ang) * d), cy + (float) (Math.sin(ang) * d), rr, p);
+                    }
+                }
+            }
+        }
+        kLx = q[0]; kLy = q[1];
+    }
+
+    private static boolean[] erweitern(boolean[] m, int w, int h, int r) {
+        boolean[] t = new boolean[w * h], o = new boolean[w * h];
+        for (int y = 0; y < h; y++) {
+            int cnt = 0;
+            for (int x = 0; x <= Math.min(w - 1, r); x++) if (m[y * w + x]) cnt++;
+            for (int x = 0; x < w; x++) {
+                t[y * w + x] = cnt > 0;
+                int add = x + r + 1, del = x - r;
+                if (add < w && m[y * w + add]) cnt++;
+                if (del >= 0 && m[y * w + del]) cnt--;
+            }
+        }
+        for (int x = 0; x < w; x++) {
+            int cnt = 0;
+            for (int y = 0; y <= Math.min(h - 1, r); y++) if (t[y * w + x]) cnt++;
+            for (int y = 0; y < h; y++) {
+                o[y * w + x] = cnt > 0;
+                int add = y + r + 1, del = y - r;
+                if (add < h && t[add * w + x]) cnt++;
+                if (del >= 0 && t[del * w + x]) cnt--;
+            }
+        }
+        return o;
+    }
+
+    /** Antippen: die Flaeche bis zu den dunklen Linien des Motivs fuellen. */
+    private void fuellen(Teil t, float x, float y) {
+        float[] q = kLokal(t, x, y);
+        if (q == null) return;
+        int w = t.anzeige.getWidth(), h = t.anzeige.getHeight();
+        int sx = Math.round(q[0] - 0.5f), sy = Math.round(q[1] - 0.5f);
+        if (sx < 0 || sy < 0 || sx >= w || sy >= h) { if (rueck != null) rueck.los("DA IST KEIN MOTIV · IN DAS MOTIV TIPPEN"); return; }
+        int[] ap = new int[w * h];
+        t.anzeige.getPixels(ap, 0, w, 0, 0, w, h);
+        boolean[] blk = new boolean[w * h];
+        for (int i = 0; i < ap.length; i++) {
+            int p = ap[i];
+            float l = (0.299f * ((p >> 16) & 255) + 0.587f * ((p >> 8) & 255) + 0.114f * (p & 255)) / 255f;
+            blk[i] = (p >>> 24) >= 110 && l < 0.55f;
+        }
+        int rr = Math.max(1, Math.round(Math.max(w, h) / 500f));
+        boolean[] bd = erweitern(blk, w, h, rr);
+        if (bd[sy * w + sx]) { if (rueck != null) rueck.los("AUF DIE LINIE GETIPPT · BITTE IN DIE FLÄCHE TIPPEN"); return; }
+        boolean[] fill = new boolean[w * h];
+        int[] stack = new int[w * h];
+        int sp0 = 0, cnt = 0;
+        stack[sp0++] = sy * w + sx; fill[sy * w + sx] = true;
+        while (sp0 > 0) {
+            int i = stack[--sp0];
+            cnt++;
+            int xx = i % w, yy = i / w;
+            if (xx > 0 && !fill[i - 1] && !bd[i - 1]) { fill[i - 1] = true; stack[sp0++] = i - 1; }
+            if (xx < w - 1 && !fill[i + 1] && !bd[i + 1]) { fill[i + 1] = true; stack[sp0++] = i + 1; }
+            if (yy > 0 && !fill[i - w] && !bd[i - w]) { fill[i - w] = true; stack[sp0++] = i - w; }
+            if (yy < h - 1 && !fill[i + w] && !bd[i + w]) { fill[i + w] = true; stack[sp0++] = i + w; }
+        }
+        if (cnt > 0.4f * w * h) { if (rueck != null) rueck.los("FLÄCHE NICHT GESCHLOSSEN · LINIE HAT EINE LÜCKE · MIT DEM PINSEL SCHLIESSEN"); return; }
+        boolean[] fd = erweitern(fill, w, h, rr);
+        merke();
+        farbeBereit(t);
+        int[] fp = new int[w * h];
+        t.farbe.getPixels(fp, 0, w, 0, 0, w, h);
+        int col = (Math.round(255f * kDeck) << 24) | (kFarbe & 0xFFFFFF);
+        for (int i = 0; i < fp.length; i++) if (fd[i]) fp[i] = col;
+        t.farbe = Bitmap.createBitmap(fp, w, h, Bitmap.Config.ARGB_8888);
     }
 
     // ---- Radierer
@@ -526,7 +653,15 @@ public class DesignView extends View {
     /** Kopie des Bildes vom gewaehlten Teil, so wie es angezeigt wird (z. B. mit ausgeblendetem Weiss). */
     Bitmap aktivAnzeige() {
         Teil t = aktiv();
-        return t == null ? null : t.anzeige.copy(Bitmap.Config.ARGB_8888, true);
+        if (t == null) return null;
+        if (t.farbe != null && t.farbe.getWidth() == t.anzeige.getWidth() && t.farbe.getHeight() == t.anzeige.getHeight()) {
+            Bitmap o = Bitmap.createBitmap(t.anzeige.getWidth(), t.anzeige.getHeight(), Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(o);
+            c.drawBitmap(t.farbe, 0, 0, null);
+            c.drawBitmap(t.anzeige, 0, 0, null);
+            return o;
+        }
+        return t.anzeige.copy(Bitmap.Config.ARGB_8888, true);
     }
 
     /** Kopie des Bildes vom gewaehlten Teil (fuer die Freistellung). */
@@ -557,6 +692,7 @@ public class DesignView extends View {
         float k = Math.min((float) W / bw, (float) H / bh);
         k = Math.max(1f, Math.min(8f, k));
         t.orig = neuOrig;
+        t.farbe = null;
         t.sc = t.sc * k;
         t.gitterNeu();
         t.anzeige = anzeigeVon(t);
@@ -574,6 +710,7 @@ public class DesignView extends View {
             t.orig = t.orig.copy(Bitmap.Config.ARGB_8888, true);   // das alte Bild bleibt fuer Rueckgaengig unveraendert
             t.anzeige = anzeigeVon(t);
             if (!t.anzeige.isMutable()) t.anzeige = t.anzeige.copy(Bitmap.Config.ARGB_8888, true);
+            if (t.farbe != null) t.farbe = t.farbe.copy(Bitmap.Config.ARGB_8888, true);
             rlx = -1;
         }
         float r = Math.max(0.8f, Ui.dp(pinsel) / t.sc);
@@ -581,6 +718,7 @@ public class DesignView extends View {
         p.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
         Canvas c1 = new Canvas(t.orig);
         Canvas c2 = t.anzeige == t.orig ? null : new Canvas(t.anzeige);
+        Canvas c3 = t.farbe == null ? null : new Canvas(t.farbe);
         float x0 = rlx < 0 ? px : rlx, y0 = rlx < 0 ? py : rly;
         float dist = (float) Math.hypot(px - x0, py - y0);
         int n = Math.max(1, (int) (dist / (r * 0.4f)));
@@ -588,6 +726,7 @@ public class DesignView extends View {
             float cx = x0 + (px - x0) * i / n, cy = y0 + (py - y0) * i / n;
             c1.drawCircle(cx, cy, r, p);
             if (c2 != null) c2.drawCircle(cx, cy, r, p);
+            if (c3 != null) c3.drawCircle(cx, cy, r, p);
         }
         rlx = px; rly = py;
     }
@@ -868,6 +1007,7 @@ public class DesignView extends View {
             int g = Math.round(shade * 255f), a = Math.round(alpha * 255f);
             col[q] = (a << 24) | (g << 16) | (g << 8) | g;
         }
+        if (t.farbe != null && t.farbe.getWidth() == t.anzeige.getWidth() && t.farbe.getHeight() == t.anzeige.getHeight()) c.drawBitmapMesh(t.farbe, n, n, v, 0, col, 0, bp);
         c.drawBitmapMesh(t.anzeige, n, n, v, 0, col, 0, bp);
     }
 
@@ -897,6 +1037,7 @@ public class DesignView extends View {
                 v[k++] = (1 - fy) * ((1 - fx) * gitter[a + 1] + fx * gitter[b + 1]) + fy * ((1 - fx) * gitter[cc + 1] + fx * gitter[d + 1]);
             }
         }
+        if (t.farbe != null && t.farbe.getWidth() == t.anzeige.getWidth() && t.farbe.getHeight() == t.anzeige.getHeight()) c.drawBitmapMesh(t.farbe, n, n, v, 0, null, 0, bp);
         c.drawBitmapMesh(t.anzeige, n, n, v, 0, null, 0, bp);
     }
 
@@ -1169,6 +1310,7 @@ public class DesignView extends View {
         if (t == null) return false;
         merke();
         t.orig = gespiegelt(t.orig);
+        if (t.farbe != null) t.farbe = gespiegelt(t.farbe);
         t.anzeige = anzeigeVon(t);
         float[] n = gitterGespiegelt(t.gitter);
         System.arraycopy(n, 0, t.gitter, 0, n.length);
@@ -1326,6 +1468,7 @@ public class DesignView extends View {
     private boolean verarbeite(MotionEvent e) {
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
         if (armMarke) return markTouch(e);
+        if (kolorieren && !markieren) return kTouch(e);
         if (schneiden) {
             float x = e.getX(), y = e.getY();
             switch (e.getActionMasked()) {
