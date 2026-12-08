@@ -2636,8 +2636,11 @@ public class MainActivity extends Activity {
         });
         final android.app.AlertDialog[] dlgW = new android.app.AlertDialog[1];
         if (dv.wFoto) {
-            b.addView(tv(this, "UM DEN ARM DREHEN", 11, GR, true), lp(-2, -2, 0, 4, 0, 0));
+            final boolean dreh = !dv.wickelGeneigt();
+            final TextView dl = tv(this, "UM DEN ARM DREHEN", 11, GR, true);
+            b.addView(dl, lp(-2, -2, 0, 4, 0, 0));
             final SeekBar sd = new SeekBar(this);
+            if (!dreh) { dl.setVisibility(View.GONE); sd.setVisibility(View.GONE); }
             sd.setMax(360);
             sd.setProgressTintList(ColorStateList.valueOf(EM)); sd.setThumbTintList(ColorStateList.valueOf(TX));
             b.addView(sd, lp(-1, -2, 0, 2, 0, 2));
