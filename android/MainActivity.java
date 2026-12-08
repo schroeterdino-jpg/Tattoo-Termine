@@ -2328,16 +2328,16 @@ public class MainActivity extends Activity {
     void videoErzeugen(final DesignView dv) {
         String[] z = sp.getString("koerperInfo", "").split(";");
         final String satz = z[0]; final int k0 = Integer.parseInt(z[1]); final int ton = Integer.parseInt(z[2]);
-        toast("Video wird erstellt – das dauert etwa 30 Sekunden …");
+        toast("Video wird erstellt – das dauert etwa eine Minute …");
         bg.execute(() -> {
-            final int N = 36, W = 1080, H = 1920;
+            final int N = 72, W = 1080, H = 1920;
             byte[][] jp = new byte[N][];
             java.util.HashMap<Integer, Bitmap> cache = new java.util.HashMap<>();
             boolean ok = true;
             try {
                 Paint pt = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
                 for (int st = 0; st < N && ok; st++) {
-                    final float kf = k0 + st / 3f;
+                    final float kf = k0 + st / 6f;
                     int ka = ((int) Math.floor(kf)) % 12, kb = (ka + 1) % 12;
                     float tt = kf - (float) Math.floor(kf);
                     if (cache.size() > 3) cache.clear();
@@ -2398,10 +2398,10 @@ public class MainActivity extends Activity {
 
     /** Foto vom Arm: das umwickelte Motiv wandert einmal rund um den Arm (Arm bleibt still). */
     void videoFoto(final DesignView dv) {
-        toast("Video wird erstellt – das dauert etwa 30 Sekunden …");
+        toast("Video wird erstellt – das dauert etwa eine Minute …");
         final float f0 = dv.wF;
         bg.execute(() -> {
-            final int N = 48, W = 1080, H = 1920;
+            final int N = 72, W = 1080, H = 1920;
             byte[][] jp = new byte[N][];
             boolean ok = true;
             try {
@@ -2469,7 +2469,7 @@ public class MainActivity extends Activity {
             for (int runde = 0; runde < 2; runde++) {
                 for (int i = 0; i < jp.length; i++) {
                     Bitmap b = android.graphics.BitmapFactory.decodeByteArray(jp[i], 0, jp[i].length);
-                    for (int rep = 0; rep < 3; rep++) {
+                    for (int rep = 0; rep < 4; rep++) {
                         long due = start + nr * 33333333L; nr++;
                         long warte = (due - System.nanoTime()) / 1000000L;
                         if (warte > 0) Thread.sleep(warte);
