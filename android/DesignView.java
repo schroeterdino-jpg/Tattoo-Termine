@@ -1023,7 +1023,7 @@ public class DesignView extends View {
     /** L/R: je Ansicht und Bildzeile der linke/rechte Rand des Koerpers in Bildpunkten (-1 = leer). */
     void wickelDaten(int[][] L, int[][] R, int frame) {
         int k = L.length, rows = L[0].length;
-        wFoto = false;
+        wFoto = false; wAl = 0f;
         wC = new float[k][rows]; wR = new float[k][rows]; wRef = new float[rows];
         int[] cnt = new int[rows];
         for (int f = 0; f < k; f++) for (int y = 0; y < rows; y++) {
@@ -1036,6 +1036,22 @@ public class DesignView extends View {
         for (int f = 0; f < k; f++) { fuellen(wC[f]); fuellen(wR[f]); }
         fuellen(wRef);
         wF = frame;
+    }
+
+    // Schraeger Arm: Wickeln in einem gedrehten Rahmen, in dem die Armachse senkrecht steht
+    private float wAl = 0f, wPx, wPy;
+    boolean wickelGeneigt() { return Math.abs(wAl) > 0.12f; }
+    private float[] wFwd(float x, float y) {
+        if (wAl == 0f) return new float[]{x, y};
+        float cx = bildR.centerX(), cy = bildR.centerY(), dx = x - wPx, dy = y - wPy;
+        float co = (float) Math.cos(wAl), si = (float) Math.sin(wAl);
+        return new float[]{cx + dx * co - dy * si, cy + dx * si + dy * co};
+    }
+    private float[] wInv(float x, float y) {
+        if (wAl == 0f) return new float[]{x, y};
+        float cx = bildR.centerX(), cy = bildR.centerY(), dx = x - cx, dy = y - cy;
+        float co = (float) Math.cos(wAl), si = (float) Math.sin(wAl);
+        return new float[]{wPx + dx * co + dy * si, wPy - dx * si + dy * co};
     }
 
     private float[] wCR(float ys) {
@@ -1057,8 +1073,9 @@ public class DesignView extends View {
         if (t == null || !wickelBereit()) return false;
         t.wickel = !t.wickel;
         if (t.wickel) {
-            float[] cr = wCR(t.cy);
-            float sn = Math.max(-1f, Math.min(1f, (t.cx - cr[0]) / cr[1]));
+            float[] q = wFwd(t.cx, t.cy);
+            float[] cr = wCR(q[1]);
+            float sn = Math.max(-1f, Math.min(1f, (q[0] - cr[0]) / cr[1]));
             t.th0 = norm((float) Math.asin(sn) - (float) Math.toRadians(30 * wF));
             t.wLast = t.cx;
         }
@@ -1167,7 +1184,18 @@ public class DesignView extends View {
     /** Aus den vier Punkten (links oben, rechts oben, links unten, rechts unten) die Armform fuers Foto bauen. */
     boolean wickelFoto() {
         if (arm == null || armPunkte.size() < 4) return false;
-        float[] p1 = armPunkte.get(0), p2 = armPunkte.get(1), p3 = armPunkte.get(2), p4 = armPunkte.get(3);
+        float[] o1 = armPunkte.get(0), o2 = armPunkte.get(1), o3 = armPunkte.get(2), o4 = armPunkte.get(3);
+        // Achse = von der Mitte oben zur Mitte unten
+        float mx1 = (o1[0] + o2[0]) / 2f, my1 = (o1[1] + o2[1]) / 2f, mx2 = (o3[0] + o4[0]) / 2f, my2 = (o3[1] + o4[1]) / 2f;
+        float adx = mx2 - mx1, ady = my2 - my1;
+        if (ady < 0) { adx = -adx; ady = -ady; }
+        wAl = 0f;
+        float ang = (float) (Math.PI / 2 - Math.atan2(ady, adx));
+        if (Math.abs(ang) > 0.05f) {
+            wPx = (o1[0] + o2[0] + o3[0] + o4[0]) / 4f; wPy = (o1[1] + o2[1] + o3[1] + o4[1]) / 4f;
+            wAl = ang;
+        }
+        float[] p1 = wFwd(o1[0], o1[1]), p2 = wFwd(o2[0], o2[1]), p3 = wFwd(o3[0], o3[1]), p4 = wFwd(o4[0], o4[1]);
         int rows = arm.getHeight();
         float sf = bildR.width() / arm.getWidth();
         int[][] L = new int[1][rows], R = new int[1][rows];
@@ -1182,9 +1210,11 @@ public class DesignView extends View {
             if (b < a + 2) b = a + 2;
             L[0][yb] = a; R[0][yb] = b;
         }
+        final float alNeu = wAl;
         wickelDaten(L, R, 0);
+        wAl = alNeu;
         if (!wFoto || wQuelle == null) wQuelle = arm;
-        float yA = Math.min(Math.min(p1[1], p2[1]), Math.min(p3[1], p4[1])), yB = Math.max(Math.max(p1[1], p2[1]), Math.max(p3[1], p4[1]));
+        float yA = Math.min(Math.min(o1[1], o2[1]), Math.min(o3[1], o4[1])), yB = Math.max(Math.max(o1[1], o2[1]), Math.max(o3[1], o4[1]));
         wY0 = Math.max(0, Math.round((yA - bildR.top) / bildR.height() * rows));
         wY1 = Math.min(rows - 1, Math.round((yB - bildR.top) / bildR.height() * rows));
         wFoto = true;
@@ -1261,14 +1291,17 @@ public class DesignView extends View {
         t.matrix().mapPoints(v);
         float phi = (float) Math.toRadians(30 * wF);
         int[] col = new int[(n + 1) * (n + 1)];
+        float cxr = wFwd(t.cx, t.cy)[0];
         for (int q = 0; q < col.length; q++) {
-            float xs = v[2 * q], ys = v[2 * q + 1];
+            float[] fw = wFwd(v[2 * q], v[2 * q + 1]);
+            float xs = fw[0], ys = fw[1];
             float[] cr = wCR(ys);
-            float al = t.th0 + (xs - t.cx) * t.wb / cr[2];
+            float al = t.th0 + (xs - cxr) * t.wb / cr[2];
             float be = norm(al + phi);
             float cb = (float) Math.cos(be);
             float bec = cb > 0 ? be : (be >= 0 ? (float) Math.PI / 2f : -(float) Math.PI / 2f);
-            v[2 * q] = cr[0] + cr[1] * (float) Math.sin(bec);
+            float[] bk = wInv(cr[0] + cr[1] * (float) Math.sin(bec), ys);
+            v[2 * q] = bk[0]; v[2 * q + 1] = bk[1];
             float shade = 0.55f + 0.45f * Math.max(0f, (float) Math.cos(bec));
             float alpha = Math.max(0f, Math.min(1f, cb * 6f));
             int g = Math.round(shade * 255f), a = Math.round(alpha * 255f);
@@ -1280,13 +1313,15 @@ public class DesignView extends View {
 
     /** Merkt, wohin das Motiv rund um den Koerper gehoert, und holt die sichtbare Mitte nach. */
     private void wickelSync(Teil t) {
-        float[] cr = wCR(t.cy);
+        float[] q = wFwd(t.cx, t.cy);
+        float[] cr = wCR(q[1]);
         float phi = (float) Math.toRadians(30 * wF);
         if (Math.abs(t.cx - t.wLast) > 0.01f) {
-            float sn = Math.max(-1f, Math.min(1f, (t.cx - cr[0]) / cr[1]));
+            float sn = Math.max(-1f, Math.min(1f, (q[0] - cr[0]) / cr[1]));
             t.th0 = norm((float) Math.asin(sn) - phi);
         }
-        t.cx = cr[0] + cr[1] * (float) Math.sin(norm(t.th0 + phi));
+        float[] bk = wInv(cr[0] + cr[1] * (float) Math.sin(norm(t.th0 + phi)), q[1]);
+        t.cx = bk[0]; t.cy = bk[1];
         t.wLast = t.cx;
     }
 
