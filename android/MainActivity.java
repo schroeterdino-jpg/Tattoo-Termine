@@ -1019,6 +1019,19 @@ public class MainActivity extends Activity {
     }
 
     /** Eine Vorlage gross ansehen (zoomen), dann einfuegen, als Motiv waehlen oder loeschen. */
+    /** Fenster mit Reglern: Hintergrund nicht abdunkeln und unten anzeigen, damit man die Aenderung sieht. */
+    android.app.AlertDialog heller(android.app.AlertDialog d) {
+        try {
+            android.view.Window w = d.getWindow();
+            w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setGravity(Gravity.BOTTOM);
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.y = dp(8);
+            w.setAttributes(lp);
+        } catch (Throwable t) { }
+        return d;
+    }
+
     /** Das fertige Design gross ansehen, ohne Rahmen und Griffe; mit zwei Fingern zoomen. */
     void designVorschau(DesignView dv) {
         final Bitmap b;
@@ -1402,7 +1415,7 @@ public class MainActivity extends Activity {
         r.setOnClickListener(v -> { fr[0] = (fr[0] + 1) % 12; sb.setProgress(fr[0]); zeig.run(); });
         zz.addView(l, weight(1f, -2, 6)); zz.addView(r, weight(1f, -2, 6));
         b.addView(zz, lp(-1, -2, 0, 4, 0, 4));
-        dialog().setTitle("Körperteil drehen (360°)").setView(b).setPositiveButton("Fertig", null).show();
+        heller(dialog().setTitle("Körperteil drehen (360°)").setView(b).setPositiveButton("Fertig", null).show());
     }
 
     View schritt(String titel, File datei, boolean motiv, String t1, final Runnable r1, String t2, final Runnable r2) {
@@ -2631,7 +2644,7 @@ public class MainActivity extends Activity {
             boolean ein = dv.wickelUmschalten();
             an.setText(ein ? "Um den Körper gelegt: AN" : "Um den Körper gelegt: AUS");
         });
-        dlgW[0] = dialog().setTitle("Um den Körper legen").setView(b).setPositiveButton("Fertig", null).show();
+        dlgW[0] = heller(dialog().setTitle("Um den Körper legen").setView(b).setPositiveButton("Fertig", null).show());
     }
 
     /** Hintergrundbild drehen: 90-Grad-Knoepfe und feiner Regler. */
@@ -2658,7 +2671,7 @@ public class MainActivity extends Activity {
         r.setOnClickListener(v -> { dv.armDrehen(dv.armWinkel + 90f); sb.setProgress(Math.round(dv.armWinkel)); grad.setText(Math.round(dv.armWinkel) + "°"); });
         z.addView(l, weight(1f, -2, 6)); z.addView(r, weight(1f, -2, 6));
         b.addView(z, lp(-1, -2, 0, 4, 0, 4));
-        dialog().setTitle("Hintergrund drehen").setView(b).setPositiveButton("Fertig", null).show();
+        heller(dialog().setTitle("Hintergrund drehen").setView(b).setPositiveButton("Fertig", null).show());
     }
 
     /** JPEG kennt keine Durchsichtigkeit: auf dunklen Grund legen. */
