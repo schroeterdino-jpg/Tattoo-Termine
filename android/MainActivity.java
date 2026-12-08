@@ -1265,7 +1265,8 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ Körperteil-Vorlagen
     // id, Beschriftung, Satz (null = nur ein Bild), Startbild (30-Grad-Schritte)
     static final String[][] KTEILE = {
-        {"ganz_vorne", "Ganzer Körper vorne", "ganz", "0"}, {"ganz_hinten", "Ganzer Körper hinten", "ganz", "6"},
+        {"ganz_vorne", "Ganzer Körper vorne (Handrücken vorn)", "ganz", "0"}, {"ganz_hinten", "Ganzer Körper hinten (Handrücken vorn)", "ganz", "6"},
+        {"ganz2_vorne", "Ganzer Körper vorne (Innenseite Arme)", "ganz2", "0"}, {"ganz2_hinten", "Ganzer Körper hinten (Innenseite Arme)", "ganz2", "6"},
         {"brust", "Brust / Bauch", null, "0"}, {"ruecken", "Rücken", null, "0"},
         {"arm_vorne", "Arm vorne (Innenseite)", "arm", "3"}, {"arm_hinten", "Arm hinten (Außenseite)", "arm", "9"},
         {"bein_vorne", "Bein vorne", "bein", "0"}, {"bein_hinten", "Bein hinten", "bein", "6"},
@@ -1375,9 +1376,9 @@ public class MainActivity extends Activity {
         String[] z = info.split(";");
         if (z.length < 3) {
             // Nichts gemerkt: gleich hier fragen, was gedreht werden soll
-            final String[] namen = {"Arm", "Bein", "Kopf", "Ganzer Körper"};
-            final String[] saetze = {"arm", "bein", "kopf", "ganz"};
-            final String[] start = {"3", "0", "0", "0"};
+            final String[] namen = {"Arm", "Bein", "Kopf", "Ganzer Körper (Handrücken vorn)", "Ganzer Körper (Innenseite Arme)"};
+            final String[] saetze = {"arm", "bein", "kopf", "ganz", "ganz2"};
+            final String[] start = {"3", "0", "0", "0", "0"};
             dialog().setTitle("Was soll sich drehen?").setItems(namen, (d, w) -> {
                 sp.edit().putString("koerperInfo", saetze[w] + ";" + start[w] + ";" + hautTon).putLong("koerperStempel", designDatei("arm.jpg").lastModified()).apply();
                 Bitmap o = koerperHintergrund(koerperDatei(null, saetze[w], Integer.parseInt(start[w])), hautTon);
