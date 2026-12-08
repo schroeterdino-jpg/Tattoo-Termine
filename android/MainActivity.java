@@ -2592,7 +2592,10 @@ public class MainActivity extends Activity {
                 && Math.abs(sp.getLong("koerperStempel", 0L) - designDatei("arm.jpg").lastModified()) < 2000;
         if (!vorlage && !(dv.wFoto && dv.wickelBereit())) {
             if (dv.arm == null) { toast("Erst ein Hintergrundbild wählen"); return; }
-            toast("Vier Punkte an die Armkanten tippen");
+            boolean koerperVorlage = z.length >= 3 && (z[0].equals("ganz") || z[0].equals("ganz2") || z[0].equals("kopf"))
+                    && Math.abs(sp.getLong("koerperStempel", 0L) - designDatei("arm.jpg").lastModified()) < 2000;
+            if (koerperVorlage && dv.armAuto(() -> umwickelnDialog(dv))) return;
+            toast("Vier Punkte an die Körperkanten tippen");
             dv.armMarkieren(() -> umwickelnDialog(dv));
             return;
         }
