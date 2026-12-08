@@ -2117,7 +2117,7 @@ public class MainActivity extends Activity {
         if (!dv.hatMotiv()) { toast("Erst ein Motiv wählen"); return; }
         if (sp.getString("koerperInfo", "").split(";").length < 3) { toast("Zum Teilen zuerst ein drehbares Körperteil wählen (Arm, Bein, Kopf, ganzer Körper)"); return; }
         dialog().setTitle("Für Kunden teilen")
-                .setItems(new String[]{"Video (dreht sich einmal rum)", "Collage (6 Ansichten in einem Bild)"}, (d, w) -> ansichtenErzeugen(dv, w == 0))
+                .setItems(new String[]{"Video (dreht sich einmal rum)", "Collage (6 Ansichten in einem Bild)"}, (d, w) -> { if (w == 0) videoErzeugen(dv); else ansichtenErzeugen(dv, false); })
                 .setNegativeButton("Abbrechen", null).show();
     }
 
@@ -2162,6 +2162,125 @@ public class MainActivity extends Activity {
                 } catch (Throwable t) { toast("Teilen ging nicht"); }
             });
         });
+    }
+
+
+    /** Glattes 360-Grad-Video: 36 Zwischenbilder je Umdrehung (alle 10 Grad), Hintergrund weich ueberblendet. */
+    void videoErzeugen(final DesignView dv) {
+        String[] z = sp.getString("koerperInfo", "").split(";");
+        final String satz = z[0]; final int k0 = Integer.parseInt(z[1]); final int ton = Integer.parseInt(z[2]);
+        toast("Video wird erstellt – das dauert etwa 30 Sekunden …");
+        bg.execute(() -> {
+            final int N = 36, W = 1080, H = 1920;
+            byte[][] jp = new byte[N][];
+            java.util.HashMap<Integer, Bitmap> cache = new java.util.HashMap<>();
+            boolean ok = true;
+            try {
+                Paint pt = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+                for (int st = 0; st < N && ok; st++) {
+                    final float kf = k0 + st / 3f;
+                    int ka = ((int) Math.floor(kf)) % 12, kb = (ka + 1) % 12;
+                    float tt = kf - (float) Math.floor(kf);
+                    if (cache.size() > 3) cache.clear();
+                    Bitmap A = cache.get(ka);
+                    if (A == null) { A = koerperHintergrund(koerperDatei(null, satz, ka), ton); cache.put(ka, A); }
+                    Bitmap mix = A.copy(Bitmap.Config.ARGB_8888, true);
+                    if (tt > 0.02f) {
+                        Bitmap B = cache.get(kb);
+                        if (B == null) { B = koerperHintergrund(koerperDatei(null, satz, kb), ton); cache.put(kb, B); }
+                        Paint pa = new Paint(Paint.FILTER_BITMAP_FLAG);
+                        pa.setAlpha(Math.round(tt * 255f));
+                        new Canvas(mix).drawBitmap(B, 0, 0, pa);
+                    }
+                    final Bitmap fm = mix; final Bitmap[] res = new Bitmap[1];
+                    final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+                    runOnUiThread(() -> {
+                        try { dv.armErsetzen(fm); dv.wickelFrame(kf); res[0] = dv.rendern(); }
+                        catch (Throwable t) { res[0] = null; }
+                        finally { l.countDown(); }
+                    });
+                    l.await();
+                    Bitmap r = res[0];
+                    if (r == null) { ok = false; break; }
+                    Bitmap fr = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+                    Canvas cv = new Canvas(fr);
+                    cv.drawColor(0xFF2A2724);
+                    float sc = Math.min((float) W / r.getWidth(), (float) H / r.getHeight());
+                    float bw = r.getWidth() * sc, bh = r.getHeight() * sc;
+                    cv.drawBitmap(r, null, new android.graphics.RectF((W - bw) / 2f, (H - bh) / 2f, (W + bw) / 2f, (H + bh) / 2f), pt);
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    fr.compress(Bitmap.CompressFormat.JPEG, 92, bo);
+                    jp[st] = bo.toByteArray();
+                    fr.recycle();
+                }
+            } catch (Throwable t) { ok = false; }
+            // Ansicht wie vorher herstellen
+            final Bitmap zur = koerperHintergrund(koerperDatei(null, satz, k0), ton);
+            runOnUiThread(() -> { if (zur != null) { dv.armErsetzen(zur); dv.wickelFrame(k0); } });
+            File out = null;
+            if (ok) { try { out = videoAusBildern(jp, W, H); } catch (Throwable t) { out = null; } }
+            if (out == null) {
+                runOnUiThread(() -> toast("Video ging auf diesem Handy nicht – ich mache eine Collage"));
+                runOnUiThread(() -> ansichtenErzeugen(dv, false));
+                return;
+            }
+            final File fertig = out;
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType("video/mp4");
+                    i.putExtra(Intent.EXTRA_STREAM, fpUri(fertig));
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(i, "Teilen"));
+                } catch (Throwable t) { toast("Teilen ging nicht"); }
+            });
+        });
+    }
+
+    File videoAusBildern(byte[][] jp, int W, int H) throws Exception {
+        File out = new File(getCacheDir(), "ansicht_360.mp4");
+        out.delete();
+        android.media.MediaFormat fmt = android.media.MediaFormat.createVideoFormat("video/avc", W, H);
+        fmt.setInteger(android.media.MediaFormat.KEY_COLOR_FORMAT, android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        fmt.setInteger(android.media.MediaFormat.KEY_BIT_RATE, 9000000);
+        fmt.setInteger(android.media.MediaFormat.KEY_FRAME_RATE, 30);
+        fmt.setInteger(android.media.MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+        android.media.MediaCodec enc = android.media.MediaCodec.createEncoderByType("video/avc");
+        enc.configure(fmt, null, null, android.media.MediaCodec.CONFIGURE_FLAG_ENCODE);
+        android.view.Surface surf = enc.createInputSurface();
+        enc.start();
+        android.media.MediaMuxer mux = new android.media.MediaMuxer(out.getAbsolutePath(), android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+        android.media.MediaCodec.BufferInfo bi = new android.media.MediaCodec.BufferInfo();
+        int[] track = {-1}; boolean[] gestartet = {false}; long[] basis = {-1};
+        boolean ok = false;
+        try {
+            long start = System.nanoTime(); long nr = 0;
+            for (int runde = 0; runde < 2; runde++) {
+                for (int i = 0; i < jp.length; i++) {
+                    Bitmap b = android.graphics.BitmapFactory.decodeByteArray(jp[i], 0, jp[i].length);
+                    for (int rep = 0; rep < 3; rep++) {
+                        long due = start + nr * 33333333L; nr++;
+                        long warte = (due - System.nanoTime()) / 1000000L;
+                        if (warte > 0) Thread.sleep(warte);
+                        Canvas c = surf.lockCanvas(null);
+                        c.drawBitmap(b, 0, 0, null);
+                        surf.unlockCanvasAndPost(c);
+                        videoLeeren(enc, mux, bi, track, gestartet, basis, false);
+                    }
+                    b.recycle();
+                }
+            }
+            enc.signalEndOfInputStream();
+            videoLeeren(enc, mux, bi, track, gestartet, basis, true);
+            ok = gestartet[0];
+        } finally {
+            try { enc.stop(); } catch (Throwable ignored) { }
+            enc.release();
+            try { if (gestartet[0]) mux.stop(); } catch (Throwable ignored) { }
+            mux.release();
+            surf.release();
+        }
+        return ok ? out : null;
     }
 
     File collageSchreiben(Bitmap[] fr) throws Exception {
