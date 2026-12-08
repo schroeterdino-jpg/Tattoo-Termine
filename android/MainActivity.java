@@ -2620,15 +2620,15 @@ public class MainActivity extends Activity {
         }
         final LinearLayout b = new LinearLayout(this);
         b.setOrientation(LinearLayout.VERTICAL);
-        b.setPadding(dp(18), dp(10), dp(18), dp(6));
+        b.setPadding(dp(14), dp(6), dp(14), dp(2));
         final TextView an = knopf(this, dv.wickelAn() ? "Um den Körper gelegt: AN" : "Um den Körper gelegt: AUS", dv.wickelAn() ? EM : PN, dv.wickelAn() ? 0 : LN, TX, 14);
         b.addView(an, new LinearLayout.LayoutParams(-1, -2));
-        b.addView(tv(this, "BREITE DES MOTIVS RUM UM DEN KÖRPER", 11, GR, true), lp(-2, -2, 0, 14, 0, 0));
+        b.addView(tv(this, "BREITE RUM UM DEN KÖRPER  (schmal = nur vorne)", 11, GR, true), lp(-2, -2, 0, 6, 0, 0));
         final SeekBar sb = new SeekBar(this);
         sb.setMax(100);
         sb.setProgress(Math.max(0, Math.min(100, Math.round((dv.wickelBreite() - 0.3f) / 2.2f * 100f))));
         sb.setProgressTintList(ColorStateList.valueOf(EM)); sb.setThumbTintList(ColorStateList.valueOf(TX));
-        b.addView(sb, lp(-1, -2, 0, 8, 0, 6));
+        b.addView(sb, lp(-1, -2, 0, 2, 0, 2));
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int p, boolean u) { if (u) dv.wickelBreite(0.3f + 2.2f * p / 100f); }
             public void onStartTrackingTouch(SeekBar s) { }
@@ -2636,26 +2636,28 @@ public class MainActivity extends Activity {
         });
         final android.app.AlertDialog[] dlgW = new android.app.AlertDialog[1];
         if (dv.wFoto) {
-            b.addView(tv(this, "UM DEN ARM DREHEN", 11, GR, true), lp(-2, -2, 0, 10, 0, 0));
+            b.addView(tv(this, "UM DEN ARM DREHEN", 11, GR, true), lp(-2, -2, 0, 4, 0, 0));
             final SeekBar sd = new SeekBar(this);
             sd.setMax(360);
             sd.setProgressTintList(ColorStateList.valueOf(EM)); sd.setThumbTintList(ColorStateList.valueOf(TX));
-            b.addView(sd, lp(-1, -2, 0, 8, 0, 6));
+            b.addView(sd, lp(-1, -2, 0, 2, 0, 2));
             sd.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 public void onProgressChanged(SeekBar s, int p, boolean u) { if (u) dv.fotoDrehen(p / 30f); }
                 public void onStartTrackingTouch(SeekBar s) { }
                 public void onStopTrackingTouch(SeekBar s) { }
             });
-            TextView neu = knopf(this, "Armkanten neu setzen", PN, LN, TX, 13);
+            TextView neu = knopf(this, "Armkanten neu setzen", PN, LN, TX, 12);
             neu.setOnClickListener(v -> { if (dlgW[0] != null) dlgW[0].dismiss(); if (dv.wickelAn()) dv.wickelUmschalten(); dv.fotoDrehen(0); dv.armMarkieren(() -> umwickelnDialog(dv)); toast("Vier Punkte an die Armkanten tippen"); });
-            b.addView(neu, lp(-1, -2, 0, 6, 0, 4));
+            b.addView(neu, lp(-1, -2, 0, 4, 0, 2));
         }
-        b.addView(tv(this, dv.wFoto ? "Schmal = Motiv nur vorne, breit = geht weit um den Arm herum." : "Schmal = Motiv nur vorne, breit = geht weit um den Arm herum. Dazu unten „360° Ansicht“ benutzen.", 12, GR, false), lp(-2, -2, 0, 4, 0, 6));
         an.setOnClickListener(v -> {
             boolean ein = dv.wickelUmschalten();
             an.setText(ein ? "Um den Körper gelegt: AN" : "Um den Körper gelegt: AUS");
         });
-        dlgW[0] = heller(dialog().setTitle("Um den Körper legen").setView(b).setPositiveButton("Fertig", null).show());
+        final TextView fertigK = knopf(this, "Fertig", EM, 0, TX, 14);
+        fertigK.setOnClickListener(v -> { if (dlgW[0] != null) dlgW[0].dismiss(); });
+        b.addView(fertigK, lp(-1, -2, 0, 4, 0, 6));
+        dlgW[0] = heller(dialog().setView(b).show());
     }
 
     /** Hintergrundbild drehen: 90-Grad-Knoepfe und feiner Regler. */
