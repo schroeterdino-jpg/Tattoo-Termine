@@ -561,7 +561,7 @@ public class DesignView extends View {
 
 
     // ------------------------------------------------------------------ Um den Arm wickeln
-    float[][] wC, wR; float[] wRef; int wF = 0;
+    float[][] wC, wR; float[] wRef; float wF = 0f;
 
     boolean wickelBereit() { return wC != null && arm != null; }
 
@@ -593,7 +593,13 @@ public class DesignView extends View {
     private float[] wCR(float ys) {
         float sf = bildR.width() / arm.getWidth();
         int yb = Math.max(0, Math.min(wC[0].length - 1, Math.round((ys - bildR.top) / bildR.height() * arm.getHeight())));
-        return new float[]{bildR.left + wC[wF][yb] * sf, wR[wF][yb] * sf, Math.max(1f, wRef[yb] * sf)};
+        int n = wC.length;
+        float ff = ((wF % n) + n) % n;
+        int f0 = (int) Math.floor(ff) % n, f1 = (f0 + 1) % n;
+        float tt = ff - (float) Math.floor(ff);
+        float c = wC[f0][yb] * (1f - tt) + wC[f1][yb] * tt;
+        float r = wR[f0][yb] * (1f - tt) + wR[f1][yb] * tt;
+        return new float[]{bildR.left + c * sf, r * sf, Math.max(1f, wRef[yb] * sf)};
     }
 
     private static float norm(float a) { return (float) Math.atan2(Math.sin(a), Math.cos(a)); }
@@ -618,7 +624,7 @@ public class DesignView extends View {
 
     float wickelBreite() { Teil t = aktiv(); return t == null ? 1f : t.wb; }
 
-    void wickelFrame(int f) { wF = f; invalidate(); }
+    void wickelFrame(float f) { wF = f; invalidate(); }
 
     private void wickelZeichnen(Canvas c, Teil t) {
         final int n = 48;
