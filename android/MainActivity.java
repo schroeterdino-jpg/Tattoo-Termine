@@ -1326,7 +1326,7 @@ public class MainActivity extends Activity {
                 try (FileOutputStream fo = new FileOutputStream(designDatei("arm.jpg"))) {
                     ok = o.compress(Bitmap.CompressFormat.JPEG, 92, fo);
                 } catch (Throwable t) { ok = false; }
-                if (kt[2] != null) sp.edit().putString("koerperInfo", kt[2] + ";" + kt[3] + ";" + ton).apply();
+                if (kt[2] != null) sp.edit().putString("koerperInfo", kt[2] + ";" + kt[3] + ";" + ton).putLong("koerperStempel", designDatei("arm.jpg").lastModified()).apply();
                 else sp.edit().remove("koerperInfo").apply();
             }
             final boolean fin = ok;
@@ -1344,7 +1344,7 @@ public class MainActivity extends Activity {
             final String[] saetze = {"arm", "bein", "kopf", "ganz"};
             final String[] start = {"3", "0", "0", "0"};
             dialog().setTitle("Was soll sich drehen?").setItems(namen, (d, w) -> {
-                sp.edit().putString("koerperInfo", saetze[w] + ";" + start[w] + ";" + hautTon).apply();
+                sp.edit().putString("koerperInfo", saetze[w] + ";" + start[w] + ";" + hautTon).putLong("koerperStempel", designDatei("arm.jpg").lastModified()).apply();
                 Bitmap o = koerperHintergrund(koerperDatei(null, saetze[w], Integer.parseInt(start[w])), hautTon);
                 if (o != null) dv.armErsetzen(o);
                 koerperDrehenDialog(dv);
@@ -1366,7 +1366,7 @@ public class MainActivity extends Activity {
             Bitmap o = koerperHintergrund(koerperDatei(null, satz, fr[0]), ton);
             if (o != null) { dv.armErsetzen(o); dv.wickelFrame(fr[0]); }
             grad.setText((fr[0] * 30) + "°");
-            sp.edit().putString("koerperInfo", satz + ";" + fr[0] + ";" + ton).apply();
+            sp.edit().putString("koerperInfo", satz + ";" + fr[0] + ";" + ton).putLong("koerperStempel", designDatei("arm.jpg").lastModified()).apply();
         };
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s, int p, boolean u) { if (u && p != fr[0]) { fr[0] = p; zeig.run(); } }
@@ -2383,7 +2383,9 @@ public class MainActivity extends Activity {
     /** Motiv um Arm oder Bein legen (Zylinder): ein/aus und Breite. */
     void umwickelnDialog(final DesignView dv) {
         String[] z = sp.getString("koerperInfo", "").split(";");
-        final boolean vorlage = z.length >= 3 && (z[0].equals("arm") || z[0].equals("bein"));
+        // Gilt nur, wenn das Hintergrundbild seit der Wahl nicht durch ein eigenes Foto ersetzt wurde
+        final boolean vorlage = z.length >= 3 && (z[0].equals("arm") || z[0].equals("bein"))
+                && Math.abs(sp.getLong("koerperStempel", 0L) - designDatei("arm.jpg").lastModified()) < 2000;
         if (!vorlage && !(dv.wFoto && dv.wickelBereit())) {
             if (dv.arm == null) { toast("Erst ein Hintergrundbild wählen"); return; }
             toast("Vier Punkte an die Armkanten tippen");
