@@ -718,7 +718,7 @@ public class DesignView extends View {
             if (t.farbe != null) t.farbe = t.farbe.copy(Bitmap.Config.ARGB_8888, true);
             rlx = -1;
         }
-        float r = Math.max(0.8f, Ui.dp(pinsel) / t.sc);
+        float r = Math.max(0.8f, Ui.dp(pinsel) / (t.sc * vz));
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
         Canvas c1 = new Canvas(t.orig);
@@ -1060,6 +1060,7 @@ public class DesignView extends View {
     void schneidenAbbruch() { schneiden = false; schnitt = null; invalidate(); }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+        if (vz > 1f) ansichtKlemmen();
         if (bereit && ow > 0 && oh > 0 && !teile.isEmpty()) {
             // Groesse der Flaeche hat sich geaendert (z. B. Pinsel-Leiste): Lage und Zoom der Teile beibehalten
             RectF alt = new RectF(bildR);
@@ -1417,11 +1418,12 @@ public class DesignView extends View {
     }
 
     // ------------------------------------------------------------------ Beruehrung
-    private boolean kZoom = false;
+    private boolean kZoom = false, rPend = false;
+    private float rx0, ry0;
 
     @Override public boolean onTouchEvent(MotionEvent ev) {
-        if (kolorieren && !markieren && !ansichtModus) {
-            if (ev.getPointerCount() >= 2) { kZoom = true; kDown = false; kPend = false; kLx = -1; }
+        if ((kolorieren || radieren) && !markieren && !ansichtModus) {
+            if (ev.getPointerCount() >= 2) { kZoom = true; kDown = false; kPend = false; kLx = -1; rlx = -1; rPend = false; }
             if (kZoom) {
                 MotionEvent z = MotionEvent.obtain(ev);
                 int act = ev.getActionMasked();
@@ -1535,9 +1537,16 @@ public class DesignView extends View {
             if (t0 == null) return false;
             if (e.getPointerCount() >= 2) { rlx = -1; return true; }
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: radiere(t0, e.getX(), e.getY(), true); break;
-                case MotionEvent.ACTION_MOVE: radiere(t0, e.getX(), e.getY(), false); break;
-                default: rlx = -1;
+                case MotionEvent.ACTION_DOWN: rPend = true; rx0 = e.getX(); ry0 = e.getY(); rlx = -1; break;
+                case MotionEvent.ACTION_MOVE:
+                    if (rPend && Math.hypot(e.getX() - rx0, e.getY() - ry0) > Ui.dp(6)) {
+                        rPend = false; radiere(t0, rx0, ry0, true); radiere(t0, e.getX(), e.getY(), false);
+                    } else if (!rPend) radiere(t0, e.getX(), e.getY(), false);
+                    break;
+                case MotionEvent.ACTION_UP:
+                    if (rPend) radiere(t0, rx0, ry0, true);
+                    rPend = false; rlx = -1; break;
+                default: rlx = -1; rPend = false;
             }
             invalidate();
             return true;
