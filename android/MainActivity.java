@@ -2117,6 +2117,14 @@ public class MainActivity extends Activity {
                 sz.addView(sk, new LinearLayout.LayoutParams(0, -2, 1f));
                 kPanel.addView(sz, lp(-1, -2, 0, 2, 0, 0));
             }
+            final TextView kschutz = knopf(this, "Linien schützen: AN", PN, LN, TX, 13);
+            kschutz.setOnClickListener(v -> {
+                dv.kSchutz = !dv.kSchutz;
+                kschutz.setText(dv.kSchutz ? "LINIEN SCHÜTZEN: AN" : "LINIEN SCHÜTZEN: AUS");
+                schalter(kschutz, dv.kSchutz);
+            });
+            schalter(kschutz, true);
+            kPanel.addView(kschutz, lp(-1, -2, 0, 6, 0, 0));
             TextView kfertig = knopf(this, "Fertig", EM, 0, TX, 14);
             kfertig.setOnClickListener(v -> { radAus.run(); hinweis.setText(NORMAL); });
             kPanel.addView(kfertig, lp(-1, -2, 0, 6, 0, 0));
