@@ -194,6 +194,7 @@ public class DesignView extends View {
         float[] mx = new float[bw * bh], mn = new float[bw * bh];
         java.util.Arrays.fill(mx, 0f); java.util.Arrays.fill(mn, 1f);
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            if ((px[y * w + x] >>> 24) < 128) continue;
             int bi = (y / bs) * bw + (x / bs);
             float l = lum[y * w + x];
             if (l > mx[bi]) mx[bi] = l;
@@ -219,6 +220,7 @@ public class DesignView extends View {
                 float bmn = (mn2[y0 * bw + x0] * (1 - tx) + mn2[y0 * bw + x1] * tx) * (1 - ty) + (mn2[y1 * bw + x0] * (1 - tx) + mn2[y1 * bw + x1] * tx) * ty;
                 int i = y * w + x;
                 dd[i] = bmx - lum[i]; dl[i] = lum[i] - bmn;
+                if ((px[i] >>> 24) < 128) continue;
                 if (dd[i] > 0.25f) cD++;
                 if (dl[i] > 0.25f) cL++;
             }
@@ -229,12 +231,33 @@ public class DesignView extends View {
         java.util.Arrays.sort(sort);
         float med = sort[sort.length / 2];
         float[] d = dunkel ? dd : dl;
+        // Rand des Ausschnitts wegnehmen: nur Pixel, die rundherum ganz sichtbar sind
+        int rr = Math.max(2, Math.round(Math.max(w, h) / 70f));
+        float[] am = new float[w * h], tmp = new float[w * h];
+        for (int i = 0; i < px.length; i++) am[i] = (px[i] >>> 24) >= 128 ? 1f : 0f;
+        for (int y = 0; y < h; y++) {
+            float sum = 0f;
+            for (int x = -rr; x <= rr; x++) sum += am[y * w + Math.max(0, Math.min(w - 1, x))];
+            for (int x = 0; x < w; x++) {
+                tmp[y * w + x] = sum / (2 * rr + 1);
+                sum += am[y * w + Math.min(w - 1, x + rr + 1)] - am[y * w + Math.max(0, x - rr)];
+            }
+        }
+        for (int x = 0; x < w; x++) {
+            float sum = 0f;
+            for (int y = -rr; y <= rr; y++) sum += tmp[Math.max(0, Math.min(h - 1, y)) * w + x];
+            for (int y = 0; y < h; y++) {
+                am[y * w + x] = sum / (2 * rr + 1);
+                sum += tmp[Math.min(h - 1, y + rr + 1) * w + x] - tmp[Math.max(0, y - rr) * w + x];
+            }
+        }
         for (int i = 0; i < px.length; i++) {
+            float rand = Math.max(0f, Math.min(1f, (am[i] - 0.80f) / 0.18f));
             float loc = Math.max(0f, Math.min(1f, (d[i] - 0.10f) / 0.35f));
             float ab = dunkel
                     ? Math.max(0f, Math.min(1f, (med * 0.55f - lum[i]) / (med * 0.3f)))
                     : Math.max(0f, Math.min(1f, (lum[i] - (med + (1f - med) * 0.45f)) / ((1f - med) * 0.3f)));
-            float ink = Math.max(loc, ab);
+            float ink = Math.max(loc, ab) * rand;
             int al = Math.round(ink * (px[i] >>> 24));
             px[i] = al << 24;
         }
