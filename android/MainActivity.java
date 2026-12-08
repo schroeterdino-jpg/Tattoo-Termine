@@ -2000,16 +2000,19 @@ public class MainActivity extends Activity {
             hgd.setOnClickListener(v -> hintergrundDrehenDialog(dv));
             TextView[] ak = {k360, wick, kdn, tinte, schrift, spieg, symm, umk, hgd, alsV, tl, zh};
             String[] akn = {"360° Ansicht", "Umwickeln", "Für Kunden teilen", "Schwarze Tinte", "Schriftzug", "Spiegeln", "Symmetrie", "Hell/Dunkel", "Bild drehen", "Als Vorlage", "Teil löschen", "Zurückholen"};
+            LinearLayout[] zl = {new LinearLayout(this), new LinearLayout(this)};
             for (int i = 0; i < ak.length; i++) {
                 ak[i].setText(akn[i].toUpperCase());
-                ak[i].setPadding(dp(12), dp(10), dp(12), dp(10));
-                ak[i].setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_DIP);
-                akt.addView(ak[i], lp(dp(96), dp(42), 0, 0, i < ak.length - 1 ? 6 : 0, 0));
+                ak[i].setPadding(dp(4), dp(6), dp(4), dp(6));
+                ak[i].setGravity(Gravity.CENTER);
+                ak[i].setMaxLines(2);
+                ak[i].setAutoSizeTextTypeUniformWithConfiguration(8, 12, 1, TypedValue.COMPLEX_UNIT_DIP);
+                LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, dp(48), 1f);
+                q.setMargins(0, 0, (i % 6) < 5 ? dp(6) : 0, 0);
+                zl[i / 6].addView(ak[i], q);
             }
-            HorizontalScrollView ahs = new HorizontalScrollView(this);
-            ahs.setHorizontalScrollBarEnabled(false);
-            ahs.addView(akt);
-            reg.addView(ahs, lp(-1, -2, 0, 8, 0, 0));
+            reg.addView(zl[0], lp(-1, -2, 0, 8, 0, 0));
+            reg.addView(zl[1], lp(-1, -2, 0, 6, 0, 0));
             reg.addView(rpz, lp(-1, -2, 0, 6, 0, 0));
             reg.addView(mkz, lp(-1, -2, 0, 6, 0, 0));
         }
