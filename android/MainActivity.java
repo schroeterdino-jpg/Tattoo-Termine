@@ -2133,7 +2133,7 @@ public class MainActivity extends Activity {
                 if (o == null) { toast("Ging nicht"); return; }
                 dv.armErsetzen(o); dv.wickelFrame(k);
                 Bitmap r = dv.rendern();
-                float f = 1280f / Math.max(r.getWidth(), r.getHeight());
+                float f = 1920f / Math.max(r.getWidth(), r.getHeight());
                 fr[i] = f < 1f ? Bitmap.createScaledBitmap(r, Math.round(r.getWidth() * f), Math.round(r.getHeight() * f), true) : r;
             }
         } finally {
@@ -2166,7 +2166,7 @@ public class MainActivity extends Activity {
 
     File collageSchreiben(Bitmap[] fr) throws Exception {
         int[] idx = {0, 2, 4, 6, 8, 10};
-        int tw = 480, th = Math.round(480f * fr[0].getHeight() / fr[0].getWidth());
+        int tw = 640, th = Math.round(640f * fr[0].getHeight() / fr[0].getWidth());
         Bitmap c = Bitmap.createBitmap(tw * 3, th * 2, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(c);
         cv.drawColor(0xFF2A2724);
@@ -2176,17 +2176,17 @@ public class MainActivity extends Activity {
             cv.drawBitmap(b, null, new android.graphics.Rect((n % 3) * tw, (n / 3) * th, (n % 3 + 1) * tw, (n / 3 + 1) * th), p);
         }
         File f = new File(getCacheDir(), "ansicht_collage.jpg");
-        try (FileOutputStream fo = new FileOutputStream(f)) { c.compress(Bitmap.CompressFormat.JPEG, 90, fo); }
+        try (FileOutputStream fo = new FileOutputStream(f)) { c.compress(Bitmap.CompressFormat.JPEG, 95, fo); }
         return f;
     }
 
     File videoSchreiben(Bitmap[] fr) throws Exception {
-        final int W = 720, H = 1280;
+        final int W = 1080, H = 1920;
         File out = new File(getCacheDir(), "ansicht_360.mp4");
         out.delete();
         android.media.MediaFormat fmt = android.media.MediaFormat.createVideoFormat("video/avc", W, H);
         fmt.setInteger(android.media.MediaFormat.KEY_COLOR_FORMAT, android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        fmt.setInteger(android.media.MediaFormat.KEY_BIT_RATE, 4000000);
+        fmt.setInteger(android.media.MediaFormat.KEY_BIT_RATE, 9000000);
         fmt.setInteger(android.media.MediaFormat.KEY_FRAME_RATE, 30);
         fmt.setInteger(android.media.MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         android.media.MediaCodec enc = android.media.MediaCodec.createEncoderByType("video/avc");
