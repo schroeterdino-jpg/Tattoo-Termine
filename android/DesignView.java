@@ -1189,6 +1189,17 @@ public class DesignView extends View {
             if (xb < xa) { float tx = xa, ty = ya; xa = xb; ya = yb; xb = tx; yb = ty; }
             pk.add(new float[]{xa, ya}); pk.add(new float[]{xb, yb});
         }
+        // Motiv genau auf die Armmitte legen (sonst dreht es sich zu frueh um die Seite weg)
+        {
+            float m1x = (pk.get(0)[0] + pk.get(1)[0]) / 2f, m1y = (pk.get(0)[1] + pk.get(1)[1]) / 2f;
+            float m2x = (pk.get(2)[0] + pk.get(3)[0]) / 2f, m2y = (pk.get(2)[1] + pk.get(3)[1]) / 2f;
+            float ax = m2x - m1x, ay = m2y - m1y, al2 = ax * ax + ay * ay;
+            if (al2 > 1f) {
+                float tt = ((cx0 - m1x) * ax + (cy0 - m1y) * ay) / al2;
+                t.cx = m1x + ax * tt; t.cy = m1y + ay * tt;
+                t.wickel = false;
+            }
+        }
         armPunkte.clear();
         armPunkte.add(pk.get(0)); armPunkte.add(pk.get(1)); armPunkte.add(pk.get(2)); armPunkte.add(pk.get(3));
         armMarke = false;
