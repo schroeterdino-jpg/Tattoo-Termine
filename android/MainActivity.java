@@ -1990,14 +1990,16 @@ public class MainActivity extends Activity {
             umk.setOnClickListener(v -> dv.umkehren());
             final TextView tinte = knopf(this, "Schwarze Tinte", PN, LN, EM2, 12);
             tinte.setOnClickListener(v -> dv.tinte());
+            final TextView kdn = knopf(this, "Für Kunden teilen", PN, LN, EM2, 12);
+            kdn.setOnClickListener(v -> kundenAnsichtDialog(dv));
             final TextView wick = knopf(this, "Umwickeln", PN, LN, EM2, 12);
             wick.setOnClickListener(v -> umwickelnDialog(dv));
             final TextView hgd = knopf(this, "Bild drehen", PN, LN, TX, 12);
             final TextView k360 = knopf(this, "360° Ansicht", PN, LN, EM2, 12);
             k360.setOnClickListener(v -> koerperDrehenDialog(dv));
             hgd.setOnClickListener(v -> hintergrundDrehenDialog(dv));
-            TextView[] ak = {k360, wick, tinte, schrift, spieg, symm, umk, hgd, alsV, tl, zh};
-            String[] akn = {"360° Ansicht", "Umwickeln", "Schwarze Tinte", "Schriftzug", "Spiegeln", "Symmetrie", "Hell/Dunkel", "Bild drehen", "Als Vorlage", "Teil löschen", "Zurückholen"};
+            TextView[] ak = {k360, wick, kdn, tinte, schrift, spieg, symm, umk, hgd, alsV, tl, zh};
+            String[] akn = {"360° Ansicht", "Umwickeln", "Für Kunden teilen", "Schwarze Tinte", "Schriftzug", "Spiegeln", "Symmetrie", "Hell/Dunkel", "Bild drehen", "Als Vorlage", "Teil löschen", "Zurückholen"};
             for (int i = 0; i < ak.length; i++) {
                 ak[i].setText(akn[i].toUpperCase());
                 ak[i].setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -2107,6 +2109,147 @@ public class MainActivity extends Activity {
             }
         }
         return new int[][][]{L, R};
+    }
+
+
+    // ------------------------------------------------------------------ 360-Grad fuer Kunden teilen
+    void kundenAnsichtDialog(final DesignView dv) {
+        if (!dv.hatMotiv()) { toast("Erst ein Motiv wählen"); return; }
+        if (sp.getString("koerperInfo", "").split(";").length < 3) { toast("Zum Teilen zuerst ein drehbares Körperteil wählen (Arm, Bein, Kopf, ganzer Körper)"); return; }
+        dialog().setTitle("Für Kunden teilen")
+                .setItems(new String[]{"Video (dreht sich einmal rum)", "Collage (6 Ansichten in einem Bild)"}, (d, w) -> ansichtenErzeugen(dv, w == 0))
+                .setNegativeButton("Abbrechen", null).show();
+    }
+
+    void ansichtenErzeugen(final DesignView dv, final boolean video) {
+        String[] z = sp.getString("koerperInfo", "").split(";");
+        final String satz = z[0]; final int k0 = Integer.parseInt(z[1]); final int ton = Integer.parseInt(z[2]);
+        toast("Ansichten werden erstellt …");
+        final Bitmap[] fr = new Bitmap[12];
+        try {
+            for (int i = 0; i < 12; i++) {
+                int k = (k0 + i) % 12;
+                Bitmap o = koerperHintergrund(koerperDatei(null, satz, k), ton);
+                if (o == null) { toast("Ging nicht"); return; }
+                dv.armErsetzen(o); dv.wickelFrame(k);
+                Bitmap r = dv.rendern();
+                float f = 1280f / Math.max(r.getWidth(), r.getHeight());
+                fr[i] = f < 1f ? Bitmap.createScaledBitmap(r, Math.round(r.getWidth() * f), Math.round(r.getHeight() * f), true) : r;
+            }
+        } finally {
+            Bitmap o = koerperHintergrund(koerperDatei(null, satz, k0), ton);
+            if (o != null) { dv.armErsetzen(o); dv.wickelFrame(k0); }
+        }
+        bg.execute(() -> {
+            boolean ok = false;
+            File out = null;
+            if (video) {
+                try { out = videoSchreiben(fr); ok = out != null; } catch (Throwable t) { ok = false; }
+                if (!ok) runOnUiThread(() -> toast("Video ging auf diesem Handy nicht – ich mache eine Collage"));
+            }
+            if (!ok) {
+                try { out = collageSchreiben(fr); ok = out != null; } catch (Throwable t) { ok = false; }
+            }
+            final File fertig = out; final boolean isVideo = ok && out != null && out.getName().endsWith(".mp4");
+            runOnUiThread(() -> {
+                if (fertig == null) { toast("Ging nicht"); return; }
+                try {
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType(isVideo ? "video/mp4" : "image/jpeg");
+                    i.putExtra(Intent.EXTRA_STREAM, fpUri(fertig));
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(i, "Teilen"));
+                } catch (Throwable t) { toast("Teilen ging nicht"); }
+            });
+        });
+    }
+
+    File collageSchreiben(Bitmap[] fr) throws Exception {
+        int[] idx = {0, 2, 4, 6, 8, 10};
+        int tw = 480, th = Math.round(480f * fr[0].getHeight() / fr[0].getWidth());
+        Bitmap c = Bitmap.createBitmap(tw * 3, th * 2, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(c);
+        cv.drawColor(0xFF2A2724);
+        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+        for (int n = 0; n < 6; n++) {
+            Bitmap b = fr[idx[n]];
+            cv.drawBitmap(b, null, new android.graphics.Rect((n % 3) * tw, (n / 3) * th, (n % 3 + 1) * tw, (n / 3 + 1) * th), p);
+        }
+        File f = new File(getCacheDir(), "ansicht_collage.jpg");
+        try (FileOutputStream fo = new FileOutputStream(f)) { c.compress(Bitmap.CompressFormat.JPEG, 90, fo); }
+        return f;
+    }
+
+    File videoSchreiben(Bitmap[] fr) throws Exception {
+        final int W = 720, H = 1280;
+        File out = new File(getCacheDir(), "ansicht_360.mp4");
+        out.delete();
+        android.media.MediaFormat fmt = android.media.MediaFormat.createVideoFormat("video/avc", W, H);
+        fmt.setInteger(android.media.MediaFormat.KEY_COLOR_FORMAT, android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        fmt.setInteger(android.media.MediaFormat.KEY_BIT_RATE, 4000000);
+        fmt.setInteger(android.media.MediaFormat.KEY_FRAME_RATE, 30);
+        fmt.setInteger(android.media.MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+        android.media.MediaCodec enc = android.media.MediaCodec.createEncoderByType("video/avc");
+        enc.configure(fmt, null, null, android.media.MediaCodec.CONFIGURE_FLAG_ENCODE);
+        android.view.Surface surf = enc.createInputSurface();
+        enc.start();
+        android.media.MediaMuxer mux = new android.media.MediaMuxer(out.getAbsolutePath(), android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+        android.media.MediaCodec.BufferInfo bi = new android.media.MediaCodec.BufferInfo();
+        int[] track = {-1}; boolean[] gestartet = {false}; long[] basis = {-1};
+        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
+        boolean ok = false;
+        try {
+            for (int runde = 0; runde < 2; runde++) {
+                for (int i = 0; i < 12; i++) {
+                    Bitmap b = fr[i];
+                    float sc = Math.min((float) W / b.getWidth(), (float) H / b.getHeight());
+                    float bw = b.getWidth() * sc, bh = b.getHeight() * sc;
+                    for (int rep = 0; rep < 6; rep++) {
+                        Canvas c = surf.lockCanvas(null);
+                        c.drawColor(0xFF2A2724);
+                        c.drawBitmap(b, null, new android.graphics.RectF((W - bw) / 2f, (H - bh) / 2f, (W + bw) / 2f, (H + bh) / 2f), p);
+                        surf.unlockCanvasAndPost(c);
+                        videoLeeren(enc, mux, bi, track, gestartet, basis, false);
+                        Thread.sleep(33);
+                    }
+                }
+            }
+            enc.signalEndOfInputStream();
+            videoLeeren(enc, mux, bi, track, gestartet, basis, true);
+            ok = gestartet[0];
+        } finally {
+            try { enc.stop(); } catch (Throwable ignored) { }
+            enc.release();
+            try { if (gestartet[0]) mux.stop(); } catch (Throwable ignored) { }
+            mux.release();
+            surf.release();
+        }
+        return ok ? out : null;
+    }
+
+    void videoLeeren(android.media.MediaCodec enc, android.media.MediaMuxer mux, android.media.MediaCodec.BufferInfo bi,
+                     int[] track, boolean[] gestartet, long[] basis, boolean ende) {
+        int leer = 0;
+        while (true) {
+            int idx = enc.dequeueOutputBuffer(bi, 10000);
+            if (idx == android.media.MediaCodec.INFO_TRY_AGAIN_LATER) {
+                if (!ende || ++leer > 300) return;
+                continue;
+            } else if (idx == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                track[0] = mux.addTrack(enc.getOutputFormat()); mux.start(); gestartet[0] = true;
+            } else if (idx >= 0) {
+                java.nio.ByteBuffer buf = enc.getOutputBuffer(idx);
+                if ((bi.flags & android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) bi.size = 0;
+                if (bi.size > 0 && gestartet[0] && buf != null) {
+                    if (basis[0] < 0) basis[0] = bi.presentationTimeUs;
+                    bi.presentationTimeUs -= basis[0];
+                    buf.position(bi.offset); buf.limit(bi.offset + bi.size);
+                    mux.writeSampleData(track[0], buf, bi);
+                }
+                enc.releaseOutputBuffer(idx, false);
+                if ((bi.flags & android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) return;
+            }
+        }
     }
 
     /** Motiv um Arm oder Bein legen (Zylinder): ein/aus und Breite. */
