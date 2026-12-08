@@ -266,6 +266,38 @@ public class DesignView extends View {
         invalidate();
     }
 
+    /** Motiv in einer Farbe einfaerben (Form bleibt). Ein deckendes Bild wird dabei nach Helligkeit zur Tinte. */
+    void einfaerben(int farbe) {
+        Teil t = aktiv();
+        if (t == null) return;
+        merke();
+        int w = t.orig.getWidth(), h = t.orig.getHeight();
+        int[] px = new int[w * h];
+        t.orig.getPixels(px, 0, w, 0, 0, w, h);
+        int opak = 0; double sum = 0;
+        float[] lum = new float[px.length];
+        for (int i = 0; i < px.length; i++) {
+            int p = px[i];
+            lum[i] = (0.299f * ((p >> 16) & 255) + 0.587f * ((p >> 8) & 255) + 0.114f * (p & 255)) / 255f;
+            sum += lum[i];
+            if ((p >>> 24) > 200) opak++;
+        }
+        boolean flach = opak > 0.9 * px.length;
+        boolean dunkelTinte = sum / px.length >= 0.4;
+        for (int i = 0; i < px.length; i++) {
+            int a = px[i] >>> 24;
+            if (flach) {
+                float ink = dunkelTinte ? 1f - lum[i] : lum[i];
+                ink = Math.max(0f, Math.min(1f, (ink - 0.08f) / 0.8f));
+                a = Math.round(ink * a);
+            }
+            px[i] = (a << 24) | (farbe & 0xFFFFFF);
+        }
+        t.orig = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+        t.anzeige = anzeigeVon(t);
+        invalidate();
+    }
+
     /** Hell und Dunkel des gewaehlten Motivs tauschen (weisse Linien werden schwarz). */
     void umkehren() {
         Teil t = aktiv();
