@@ -1484,6 +1484,7 @@ public class MainActivity extends Activity {
             fl.addView(iv, new FrameLayout.LayoutParams(-1, -1));
             bild(iv, f, dp(160));
             fl.setOnClickListener(v -> designAnsehen(o, f));
+            fl.setOnLongClickListener(v -> { designLoeschenFrage(o, f, null); return true; });
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(120), 1f);
             p.setMargins(0, 0, i % 3 == 2 ? 0 : dp(8), 0);
             reihe.addView(fl, p);
@@ -1499,10 +1500,8 @@ public class MainActivity extends Activity {
         iv.setPadding(dp(12), dp(12), dp(12), 0);
         bild(iv, f, dp(700));
         box.addView(iv, new LinearLayout.LayoutParams(-1, -2));
-        TextView weg = tv(this, "Dieses Design löschen", 13, EM2, false);
-        weg.setGravity(Gravity.CENTER);
-        weg.setPadding(0, dp(12), 0, dp(4));
-        box.addView(weg, new LinearLayout.LayoutParams(-1, -2));
+        TextView weg = knopf(this, "Design löschen", PN, LN, EM2, 14);
+        box.addView(weg, lp(-1, -2, 12, 10, 12, 4));
         final AlertDialog dlg = dialog().setTitle(fmt("d. MMM yyyy, HH:mm", o.optLong("zeit"))).setView(box)
                 .setPositiveButton("Teilen", (d, w) -> teilen(f))
                 .setNeutralButton("Umriss", (d, w) -> {
@@ -1511,10 +1510,17 @@ public class MainActivity extends Activity {
                     stencilZeigen(b);
                 })
                 .setNegativeButton("Schließen", null).show();
-        weg.setOnClickListener(v -> {
-            dlg.dismiss();
-            f.delete(); Store.entferne("designs", o.optLong("id")); Store.save(); designsSeite();
-        });
+        weg.setOnClickListener(v -> designLoeschenFrage(o, f, dlg));
+    }
+
+    void designLoeschenFrage(final JSONObject o, final File f, final AlertDialog offen) {
+        dialog().setTitle("Design löschen?").setMessage("Dieses Design wird endgültig gelöscht.")
+                .setPositiveButton("Löschen", (d, w) -> {
+                    if (offen != null) offen.dismiss();
+                    f.delete(); Store.entferne("designs", o.optLong("id")); Store.save(); designsSeite();
+                    toast("Gelöscht");
+                })
+                .setNegativeButton("Abbrechen", null).show();
     }
 
     /** Schriftzug: Text eintippen, Schrift wählen, als Teil ins Design legen. */
