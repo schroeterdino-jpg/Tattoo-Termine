@@ -1203,7 +1203,10 @@ public class DesignView extends View {
         armPunkte.clear();
         armPunkte.add(pk.get(0)); armPunkte.add(pk.get(1)); armPunkte.add(pk.get(2)); armPunkte.add(pk.get(3));
         armMarke = false;
+        float rad = ((float) Math.hypot(pk.get(1)[0] - pk.get(0)[0], pk.get(1)[1] - pk.get(0)[1]) + (float) Math.hypot(pk.get(3)[0] - pk.get(2)[0], pk.get(3)[1] - pk.get(2)[1])) / 4f;
         boolean ok = wickelFoto();
+        // Breite so, dass das Motiv bis an beide Armkanten reicht
+        if (ok && rad > 1f) t.wb = Math.max(0.3f, Math.min(2.5f, 1.75f * rad / Math.max(1f, w * t.sc / 2f)));
         armPunkte.clear();
         if (ok && fertig != null) post(fertig);
         invalidate();
