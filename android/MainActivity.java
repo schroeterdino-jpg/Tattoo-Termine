@@ -2288,9 +2288,10 @@ public class MainActivity extends Activity {
                 for (int st = 0; st < N && ok; st++) {
                     final float kf = f0 + 12f * st / N;
                     final Bitmap[] res = new Bitmap[1];
+                    final Bitmap haut = dv.fotoGedreht(kf);
                     final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
                     runOnUiThread(() -> {
-                        try { dv.wickelFrame(kf); res[0] = dv.rendern(); }
+                        try { if (haut != null) dv.armErsetzen(haut); dv.wickelFrame(kf); res[0] = dv.rendern(); }
                         catch (Throwable t) { res[0] = null; }
                         finally { l.countDown(); }
                     });
@@ -2309,7 +2310,7 @@ public class MainActivity extends Activity {
                     fr.recycle();
                 }
             } catch (Throwable t) { ok = false; }
-            runOnUiThread(() -> dv.wickelFrame(f0));
+            runOnUiThread(() -> dv.fotoDrehen(f0));
             File out = null;
             if (ok) { try { out = videoAusBildern(jp, W, H); } catch (Throwable t) { out = null; } }
             if (out == null) { runOnUiThread(() -> toast("Video ging auf diesem Handy nicht")); return; }
@@ -2509,12 +2510,12 @@ public class MainActivity extends Activity {
             sd.setProgressTintList(ColorStateList.valueOf(EM)); sd.setThumbTintList(ColorStateList.valueOf(TX));
             b.addView(sd, lp(-1, -2, 0, 8, 0, 6));
             sd.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                public void onProgressChanged(SeekBar s, int p, boolean u) { if (u) dv.wickelFrame(p / 30f); }
+                public void onProgressChanged(SeekBar s, int p, boolean u) { if (u) dv.fotoDrehen(p / 30f); }
                 public void onStartTrackingTouch(SeekBar s) { }
                 public void onStopTrackingTouch(SeekBar s) { }
             });
             TextView neu = knopf(this, "Armkanten neu setzen", PN, LN, TX, 13);
-            neu.setOnClickListener(v -> { if (dlgW[0] != null) dlgW[0].dismiss(); if (dv.wickelAn()) dv.wickelUmschalten(); dv.wickelFrame(0); dv.armMarkieren(() -> umwickelnDialog(dv)); toast("Vier Punkte an die Armkanten tippen"); });
+            neu.setOnClickListener(v -> { if (dlgW[0] != null) dlgW[0].dismiss(); if (dv.wickelAn()) dv.wickelUmschalten(); dv.fotoDrehen(0); dv.armMarkieren(() -> umwickelnDialog(dv)); toast("Vier Punkte an die Armkanten tippen"); });
             b.addView(neu, lp(-1, -2, 0, 6, 0, 4));
         }
         b.addView(tv(this, dv.wFoto ? "Schmal = Motiv nur vorne, breit = geht weit um den Arm herum." : "Schmal = Motiv nur vorne, breit = geht weit um den Arm herum. Dazu unten „360° Ansicht“ benutzen.", 12, GR, false), lp(-2, -2, 0, 4, 0, 6));

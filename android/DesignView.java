@@ -681,6 +681,7 @@ public class DesignView extends View {
 
     // ---- Umwickeln auf einem eigenen Foto: vier Punkte an die Armkanten
     boolean wFoto = false, armMarke = false;
+    private Bitmap wQuelle; private int wY0, wY1;
     private final ArrayList<float[]> armPunkte = new ArrayList<>();
     private Runnable armFertig;
     private float mDx, mDy; private boolean mDown;
@@ -744,10 +745,57 @@ public class DesignView extends View {
             L[0][yb] = a; R[0][yb] = b;
         }
         wickelDaten(L, R, 0);
+        if (!wFoto || wQuelle == null) wQuelle = arm;
+        float yA = Math.min(Math.min(p1[1], p2[1]), Math.min(p3[1], p4[1])), yB = Math.max(Math.max(p1[1], p2[1]), Math.max(p3[1], p4[1]));
+        wY0 = Math.max(0, Math.round((yA - bildR.top) / bildR.height() * rows));
+        wY1 = Math.min(rows - 1, Math.round((yB - bildR.top) / bildR.height() * rows));
         wFoto = true;
         Teil t = aktiv();
         if (t != null && !t.wickel) wickelUmschalten();
         return true;
+    }
+
+    /** Foto vom Arm: die Haut dreht sich wie auf einem Zylinder um den Arm (Rueckseite = gespiegelte Vorderseite). */
+    Bitmap fotoGedreht(float wf) {
+        Bitmap q = wQuelle;
+        if (q == null || wC == null) return null;
+        int w = q.getWidth(), h = q.getHeight();
+        int[] src = new int[w * h];
+        q.getPixels(src, 0, w, 0, 0, w, h);
+        int[] dst = src.clone();
+        float phi = (float) Math.toRadians(30 * wf);
+        int fade = Math.max(4, (wY1 - wY0) / 10);
+        for (int y = Math.max(0, wY0); y <= Math.min(h - 1, wY1); y++) {
+            float c = wC[0][y], r = wR[0][y];
+            float vf = Math.min(1f, Math.min((y - wY0) / (float) fade, (wY1 - y) / (float) fade));
+            vf = Math.max(0f, vf); vf = vf * vf * (3f - 2f * vf);
+            int xa = Math.max(0, (int) Math.floor(c - r)), xb = Math.min(w - 1, (int) Math.ceil(c + r));
+            for (int x = xa; x <= xb; x++) {
+                float sn = (x + 0.5f - c) / r;
+                if (sn < -1f || sn > 1f) continue;
+                float al = norm((float) Math.asin(sn) - phi);
+                float xs = c + r * (float) Math.sin(al) - 0.5f;
+                int x0 = Math.max(0, Math.min(w - 2, (int) Math.floor(xs))); float tx = Math.max(0f, Math.min(1f, xs - x0));
+                int p0 = src[y * w + x0], p1 = src[y * w + x0 + 1], po = src[y * w + x];
+                int out = 0;
+                for (int sh = 0; sh <= 16; sh += 8) {
+                    float a = ((p0 >> sh) & 255) * (1 - tx) + ((p1 >> sh) & 255) * tx;
+                    float b = ((po >> sh) & 255) * (1 - vf) + a * vf;
+                    out |= Math.round(b) << sh;
+                }
+                dst[y * w + x] = 0xFF000000 | out;
+            }
+        }
+        return Bitmap.createBitmap(dst, w, h, Bitmap.Config.ARGB_8888);
+    }
+
+    /** Foto-Arm auf einen Drehwinkel (in 30-Grad-Schritten) bringen: Haut und Motiv drehen zusammen. */
+    void fotoDrehen(float wf) {
+        if (wFoto && wQuelle != null) {
+            Bitmap b = fotoGedreht(wf);
+            if (b != null) { arm = b; armOrig = b; }
+        }
+        wF = wf; invalidate();
     }
 
     boolean wickelAn() { Teil t = aktiv(); return t != null && t.wickel; }
