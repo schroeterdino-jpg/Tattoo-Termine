@@ -2148,7 +2148,12 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ 360-Grad fuer Kunden teilen
     void kundenAnsichtDialog(final DesignView dv) {
         if (!dv.hatMotiv()) { toast("Erst ein Motiv wählen"); return; }
-        if (sp.getString("koerperInfo", "").split(";").length < 3) { toast("Zum Teilen zuerst ein drehbares Körperteil wählen (Arm, Bein, Kopf, ganzer Körper)"); return; }
+        if (dv.wFoto && dv.wickelBereit()) {
+            if (!dv.wickelAn()) { toast("Erst „Umwickeln“ einschalten"); return; }
+            videoFoto(dv);
+            return;
+        }
+        if (sp.getString("koerperInfo", "").split(";").length < 3) { toast("Zum Teilen zuerst ein drehbares Körperteil wählen (Arm, Bein, Kopf, ganzer Körper) oder ein Foto mit „Umwickeln“ nutzen"); return; }
         dialog().setTitle("Für Kunden teilen")
                 .setItems(new String[]{"Video (dreht sich einmal rum)", "Collage (6 Ansichten in einem Bild)"}, (d, w) -> { if (w == 0) videoErzeugen(dv); else ansichtenErzeugen(dv, false); })
                 .setNegativeButton("Abbrechen", null).show();
@@ -2257,6 +2262,57 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> ansichtenErzeugen(dv, false));
                 return;
             }
+            final File fertig = out;
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType("video/mp4");
+                    i.putExtra(Intent.EXTRA_STREAM, fpUri(fertig));
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(i, "Teilen"));
+                } catch (Throwable t) { toast("Teilen ging nicht"); }
+            });
+        });
+    }
+
+    /** Foto vom Arm: das umwickelte Motiv wandert einmal rund um den Arm (Arm bleibt still). */
+    void videoFoto(final DesignView dv) {
+        toast("Video wird erstellt – das dauert etwa 30 Sekunden …");
+        final float f0 = dv.wF;
+        bg.execute(() -> {
+            final int N = 48, W = 1080, H = 1920;
+            byte[][] jp = new byte[N][];
+            boolean ok = true;
+            try {
+                Paint pt = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+                for (int st = 0; st < N && ok; st++) {
+                    final float kf = f0 + 12f * st / N;
+                    final Bitmap[] res = new Bitmap[1];
+                    final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+                    runOnUiThread(() -> {
+                        try { dv.wickelFrame(kf); res[0] = dv.rendern(); }
+                        catch (Throwable t) { res[0] = null; }
+                        finally { l.countDown(); }
+                    });
+                    l.await();
+                    Bitmap r = res[0];
+                    if (r == null) { ok = false; break; }
+                    Bitmap fr = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+                    Canvas cv = new Canvas(fr);
+                    cv.drawColor(0xFF000000);
+                    float sc = Math.min((float) W / r.getWidth(), (float) H / r.getHeight());
+                    float bw = r.getWidth() * sc, bh = r.getHeight() * sc;
+                    cv.drawBitmap(r, null, new android.graphics.RectF((W - bw) / 2f, (H - bh) / 2f, (W + bw) / 2f, (H + bh) / 2f), pt);
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    fr.compress(Bitmap.CompressFormat.JPEG, 92, bo);
+                    jp[st] = bo.toByteArray();
+                    fr.recycle();
+                }
+            } catch (Throwable t) { ok = false; }
+            runOnUiThread(() -> dv.wickelFrame(f0));
+            File out = null;
+            if (ok) { try { out = videoAusBildern(jp, W, H); } catch (Throwable t) { out = null; } }
+            if (out == null) { runOnUiThread(() -> toast("Video ging auf diesem Handy nicht")); return; }
             final File fertig = out;
             runOnUiThread(() -> {
                 try {
