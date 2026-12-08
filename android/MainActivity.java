@@ -1758,7 +1758,9 @@ public class MainActivity extends Activity {
         kPanel.setOrientation(LinearLayout.VERTICAL);
         kPanel.setVisibility(View.GONE);
         final TextView kol = knopf(this, "Kolorieren", PN, LN, EM2, 12);
-        final LinearLayout[] zlRef = new LinearLayout[3];
+        final java.util.ArrayList<View> kHide = new java.util.ArrayList<>();
+        final java.util.ArrayList<Integer> kVis = new java.util.ArrayList<>();
+        kHide.add(dz);
         final TextView weiss = knopf(this, "Weiß ausblenden", EM, 0, TX, 13);
         final TextView verf = knopf(this, "Ziehen", PN, LN, TX, 13);
         final TextView dehn = knopf(this, "Dehnen", PN, LN, TX, 13);
@@ -1837,7 +1839,7 @@ public class MainActivity extends Activity {
             }
             dv.radieren = false; schalter(rad, false); rpz.setVisibility(View.GONE);
             dv.kolorieren = false; schalter(kol, false); kPanel.setVisibility(View.GONE);
-            for (LinearLayout zz : zlRef) if (zz != null) zz.setVisibility(View.VISIBLE);
+            for (int zi = 0; zi < kVis.size(); zi++) kHide.get(zi).setVisibility(kVis.get(zi)); kVis.clear();
             dv.verformen = false; dv.skizzieren = false; dv.schneidenAbbruch();
             schalter(verf, false); schalter(dehn, false); schalter(skizze, false); schalter(sch, false); stifte.setVisibility(View.GONE);
             dv.markieren = true; dv.markFarbe = 1; mfarbe[0] = 0; mgroesse[0] = 1;
@@ -1858,12 +1860,12 @@ public class MainActivity extends Activity {
         final Runnable radAus = () -> {
             dv.radieren = false; schalter(rad, false); rpz.setVisibility(View.GONE);
             dv.kolorieren = false; schalter(kol, false); kPanel.setVisibility(View.GONE);
-            for (LinearLayout zz : zlRef) if (zz != null) zz.setVisibility(View.VISIBLE);
+            for (int zi = 0; zi < kVis.size(); zi++) kHide.get(zi).setVisibility(kVis.get(zi)); kVis.clear();
             markAus.run();
         };
         rad.setOnClickListener(v -> {
             markAus.run();
-            if (dv.kolorieren) { dv.kolorieren = false; schalter(kol, false); kPanel.setVisibility(View.GONE); for (LinearLayout zz : zlRef) if (zz != null) zz.setVisibility(View.VISIBLE); }
+            if (dv.kolorieren) { dv.kolorieren = false; schalter(kol, false); kPanel.setVisibility(View.GONE); for (int zi = 0; zi < kVis.size(); zi++) kHide.get(zi).setVisibility(kVis.get(zi)); kVis.clear(); }
             if (dv.radieren) { radAus.run(); hinweis.setText("ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN"); return; }
             dv.radieren = true; dv.verformen = false; dv.skizzieren = false; dv.schneidenAbbruch();
             schalter(rad, true); schalter(verf, false); schalter(dehn, false); schalter(skizze, false); schalter(sch, false);
@@ -2020,6 +2022,7 @@ public class MainActivity extends Activity {
             plus.setAutoSizeTextTypeUniformWithConfiguration(9, 24, 1, TypedValue.COMPLEX_UNIT_DIP);
             ebenenNeu.run();
             reg.addView(hs, lp(-1, -2, 0, 4, 0, 0));
+            kHide.add(hs);
             // Aktionen
             LinearLayout akt = new LinearLayout(this);
             final TextView alsV = knopf(this, "Als Vorlage", PN, LN, EM2, 12);
@@ -2052,7 +2055,7 @@ public class MainActivity extends Activity {
                 q.setMargins(0, 0, (i % 5) < 4 ? dp(6) : 0, 0);
                 zl[i / 5].addView(ak[i], q);
             }
-            zlRef[0] = zl[0]; zlRef[1] = zl[1]; zlRef[2] = zl[2];
+            kHide.add(zl[0]); kHide.add(zl[1]); kHide.add(zl[2]);
             final TextView[] werk = new TextView[5];
             String[] wn = {"Füllen", "Pinsel", "Weich", "Sprühen", "Farbe weg"};
             LinearLayout kwz = new LinearLayout(this);
@@ -2126,9 +2129,9 @@ public class MainActivity extends Activity {
                 schalter(verf, false); schalter(dehn, false); schalter(skizze, false); schalter(sch, false);
                 stifte.setVisibility(View.GONE); rpz.setVisibility(View.GONE);
                 dv.kolorieren = true; schalter(kol, true); kPanel.setVisibility(View.VISIBLE);
-                for (LinearLayout zz : zlRef) if (zz != null) zz.setVisibility(View.GONE);
+                kVis.clear(); for (View zz : kHide) { kVis.add(zz.getVisibility()); zz.setVisibility(View.GONE); }
                 werkAnz.run();
-                hinweis.setText("FARBE WÄHLEN · TIPPEN = FÜLLEN · WISCHEN = MALEN");
+                hinweis.setText("FARBE WÄHLEN · TIPPEN = FÜLLEN · ZWEI FINGER = ZOOMEN");
                 dv.invalidate();
             });
             reg.addView(kPanel, lp(-1, -2, 0, 8, 0, 0));
@@ -2211,6 +2214,7 @@ public class MainActivity extends Activity {
             reg.addView(fz, lp(-1, -2, 0, 10, 0, 0));
         } else
         reg.addView(az, lp(-1, -2, 0, 10, 0, 0));
+        kHide.add(az);
         w.addView(reg, new LinearLayout.LayoutParams(-1, -2));
         zeige(w, false);
     }
