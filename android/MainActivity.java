@@ -1019,38 +1019,6 @@ public class MainActivity extends Activity {
     }
 
     /** Eine Vorlage gross ansehen (zoomen), dann einfuegen, als Motiv waehlen oder loeschen. */
-    /** Farbpalette: 5 Reihen (kraeftig bis hell, dazu Grautoene) zum Einfaerben des gewaehlten Motivs. */
-    void farbPalette(final DesignView dv) {
-        if (!dv.hatMotiv()) { toast("Erst ein Motiv wählen"); return; }
-        final LinearLayout b = new LinearLayout(this);
-        b.setOrientation(LinearLayout.VERTICAL);
-        b.setPadding(dp(14), dp(8), dp(14), dp(4));
-        float[] hue = {0, 18, 42, 62, 110, 160, 190, 215, 255, 285, 325};
-        float[][] sv = {{1f, 0.45f}, {1f, 0.75f}, {0.9f, 1f}, {0.55f, 1f}, {0.25f, 1f}};
-        final int[][] farben = new int[6][hue.length];
-        for (int r = 0; r < 5; r++) for (int c = 0; c < hue.length; c++) farben[r][c] = android.graphics.Color.HSVToColor(new float[]{hue[c], sv[r][0], sv[r][1]});
-        for (int c = 0; c < hue.length; c++) { int g = Math.round(255f * c / (hue.length - 1)); farben[5][c] = 0xFF000000 | (g << 16) | (g << 8) | g; }
-        farben[5][0] = 0xFF000000;
-        final android.app.AlertDialog[] dlg = new android.app.AlertDialog[1];
-        for (int r = 0; r < 6; r++) {
-            LinearLayout zeile = new LinearLayout(this);
-            for (int c = 0; c < hue.length; c++) {
-                final int f = farben[r][c];
-                View sw = new View(this);
-                android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
-                gd.setColor(f); gd.setCornerRadius(dp(6)); gd.setStroke(dp(1), 0x55FFFFFF);
-                sw.setBackground(gd);
-                sw.setOnClickListener(v -> { dv.einfaerben(f); if (dlg[0] != null) dlg[0].dismiss(); });
-                LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, dp(34), 1f);
-                q.setMargins(dp(2), dp(2), dp(2), dp(2));
-                zeile.addView(sw, q);
-            }
-            b.addView(zeile, new LinearLayout.LayoutParams(-1, -2));
-        }
-        b.addView(tv(this, "Das ausgewählte Motiv bekommt diese Farbe. Du kannst sie jederzeit ändern. Mehrere Farben: Teile mit „Ausschneiden“ trennen und einzeln einfärben.", 12, GR, false), lp(-2, -2, 0, 8, 0, 4));
-        dlg[0] = dialog().setTitle("Farbe wählen").setView(b).setNegativeButton("Abbrechen", null).show();
-    }
-
     /** Das fertige Design gross ansehen, ohne Rahmen und Griffe; mit zwei Fingern zoomen. */
     void designVorschau(DesignView dv) {
         final Bitmap b;
@@ -1786,6 +1754,11 @@ public class MainActivity extends Activity {
         // Schalter
         final LinearLayout stifte = new LinearLayout(this);
         stifte.setVisibility(View.GONE);
+        final LinearLayout kPanel = new LinearLayout(this);
+        kPanel.setOrientation(LinearLayout.VERTICAL);
+        kPanel.setVisibility(View.GONE);
+        final TextView kol = knopf(this, "Kolorieren", PN, LN, EM2, 12);
+        final LinearLayout[] zlRef = new LinearLayout[3];
         final TextView weiss = knopf(this, "Weiß ausblenden", EM, 0, TX, 13);
         final TextView verf = knopf(this, "Ziehen", PN, LN, TX, 13);
         final TextView dehn = knopf(this, "Dehnen", PN, LN, TX, 13);
@@ -1863,6 +1836,8 @@ public class MainActivity extends Activity {
                 return;
             }
             dv.radieren = false; schalter(rad, false); rpz.setVisibility(View.GONE);
+            dv.kolorieren = false; schalter(kol, false); kPanel.setVisibility(View.GONE);
+            for (LinearLayout zz : zlRef) if (zz != null) zz.setVisibility(View.VISIBLE);
             dv.verformen = false; dv.skizzieren = false; dv.schneidenAbbruch();
             schalter(verf, false); schalter(dehn, false); schalter(skizze, false); schalter(sch, false); stifte.setVisibility(View.GONE);
             dv.markieren = true; dv.markFarbe = 1; mfarbe[0] = 0; mgroesse[0] = 1;
@@ -1880,9 +1855,15 @@ public class MainActivity extends Activity {
             } else toast("Erst auf den Vogel tippen");
         });
         zh.setOnClickListener(v -> { if (!dv.teilZurueckholen()) toast("Nichts zum Zurückholen"); else hinweis.setText("TEIL ZURÜCKGEHOLT"); });
-        final Runnable radAus = () -> { dv.radieren = false; schalter(rad, false); rpz.setVisibility(View.GONE); markAus.run(); };
+        final Runnable radAus = () -> {
+            dv.radieren = false; schalter(rad, false); rpz.setVisibility(View.GONE);
+            dv.kolorieren = false; schalter(kol, false); kPanel.setVisibility(View.GONE);
+            for (LinearLayout zz : zlRef) if (zz != null) zz.setVisibility(View.VISIBLE);
+            markAus.run();
+        };
         rad.setOnClickListener(v -> {
             markAus.run();
+            if (dv.kolorieren) { dv.kolorieren = false; schalter(kol, false); kPanel.setVisibility(View.GONE); for (LinearLayout zz : zlRef) if (zz != null) zz.setVisibility(View.VISIBLE); }
             if (dv.radieren) { radAus.run(); hinweis.setText("ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN"); return; }
             dv.radieren = true; dv.verformen = false; dv.skizzieren = false; dv.schneidenAbbruch();
             schalter(rad, true); schalter(verf, false); schalter(dehn, false); schalter(skizze, false); schalter(sch, false);
@@ -2058,10 +2039,8 @@ public class MainActivity extends Activity {
             final TextView k360 = knopf(this, "360° Ansicht", PN, LN, EM2, 12);
             k360.setOnClickListener(v -> koerperDrehenDialog(dv));
             hgd.setOnClickListener(v -> hintergrundDrehenDialog(dv));
-            final TextView einf = knopf(this, "Einfärben", PN, LN, EM2, 12);
-            einf.setOnClickListener(v -> farbPalette(dv));
-            TextView[] ak = {k360, wick, kdn, tinte, einf, schrift, spieg, symm, umk, hgd, alsV, tl, zh};
-            String[] akn = {"360° Ansicht", "Umwickeln", "Für Kunden teilen", "Schwarze Tinte", "Einfärben", "Schriftzug", "Spiegeln", "Symmetrie", "Hell/Dunkel", "Bild drehen", "Als Vorlage", "Teil löschen", "Zurückholen"};
+            TextView[] ak = {k360, wick, kdn, tinte, kol, schrift, spieg, symm, umk, hgd, alsV, tl, zh};
+            String[] akn = {"360° Ansicht", "Umwickeln", "Für Kunden teilen", "Schwarze Tinte", "Kolorieren", "Schriftzug", "Spiegeln", "Symmetrie", "Hell/Dunkel", "Bild drehen", "Als Vorlage", "Teil löschen", "Zurückholen"};
             LinearLayout[] zl = {new LinearLayout(this), new LinearLayout(this), new LinearLayout(this)};
             for (int i = 0; i < ak.length; i++) {
                 ak[i].setText(akn[i].toUpperCase());
@@ -2073,6 +2052,86 @@ public class MainActivity extends Activity {
                 q.setMargins(0, 0, (i % 5) < 4 ? dp(6) : 0, 0);
                 zl[i / 5].addView(ak[i], q);
             }
+            zlRef[0] = zl[0]; zlRef[1] = zl[1]; zlRef[2] = zl[2];
+            final TextView[] werk = new TextView[5];
+            String[] wn = {"Füllen", "Pinsel", "Weich", "Sprühen", "Farbe weg"};
+            LinearLayout kwz = new LinearLayout(this);
+            final View kfv = new View(this);
+            final android.graphics.drawable.GradientDrawable kfg = new android.graphics.drawable.GradientDrawable();
+            kfg.setColor(dv.kFarbe); kfg.setCornerRadius(dp(8)); kfg.setStroke(dp(2), 0xFFFFFFFF);
+            kfv.setBackground(kfg);
+            final Runnable werkAnz = () -> { for (int i = 0; i < 5; i++) schalter(werk[i], dv.kWerk == i); };
+            for (int i = 0; i < 5; i++) {
+                final int wi = i;
+                werk[i] = knopf(this, wn[i], PN, LN, TX, 11);
+                werk[i].setPadding(dp(2), dp(4), dp(2), dp(4));
+                werk[i].setOnClickListener(v -> {
+                    dv.kWerk = wi; werkAnz.run();
+                    hinweis.setText(wi == 0 ? "IN EINE FLÄCHE TIPPEN · SIE WIRD BIS ZU DEN LINIEN GEFÜLLT" : wi == 4 ? "MIT DEM FINGER ÜBER DIE FARBE WISCHEN · NUR DIE FARBE GEHT WEG" : "MIT DEM FINGER MALEN");
+                });
+                kwz.addView(werk[i], weight(1f, -2, 3));
+            }
+            kwz.addView(kfv, lp(dp(40), dp(36), 4, 0, 0, 0));
+            kPanel.addView(kwz, new LinearLayout.LayoutParams(-1, -2));
+            float[] hue = {0, 18, 42, 62, 110, 160, 190, 215, 255, 285, 325};
+            float[][] sv = {{1f, 0.85f}, {0.45f, 1f}, {1f, 0.45f}};
+            for (int r = 0; r < 3; r++) {
+                LinearLayout zeile = new LinearLayout(this);
+                for (int c = 0; c < 12; c++) {
+                    final int f;
+                    if (c < 11) f = android.graphics.Color.HSVToColor(new float[]{hue[c], sv[r][0], sv[r][1]});
+                    else f = r == 0 ? 0xFF000000 : r == 1 ? 0xFFFFFFFF : 0xFF8A8A8A;
+                    View sw = new View(this);
+                    android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+                    gd.setColor(f); gd.setCornerRadius(dp(5)); gd.setStroke(dp(1), 0x66FFFFFF);
+                    sw.setBackground(gd);
+                    sw.setOnClickListener(v -> { dv.kFarbe = f; kfg.setColor(f); kfv.invalidate(); });
+                    LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, dp(30), 1f);
+                    q.setMargins(dp(2), dp(2), dp(2), dp(2));
+                    zeile.addView(sw, q);
+                }
+                kPanel.addView(zeile, lp(-1, -2, 0, r == 0 ? 6 : 0, 0, 0));
+            }
+            String[] sn = {"GRÖSSE", "STÄRKE"};
+            int[] sstart = {20, 100};
+            for (int k = 0; k < 2; k++) {
+                final int kk = k;
+                LinearLayout sz = new LinearLayout(this);
+                sz.setGravity(Gravity.CENTER_VERTICAL);
+                TextView lb = tv(this, sn[k], 11, GR, true);
+                sz.addView(lb, new LinearLayout.LayoutParams(dp(70), -2));
+                SeekBar sk = new SeekBar(this);
+                sk.setMax(100); sk.setProgress(sstart[k]);
+                sk.setProgressTintList(ColorStateList.valueOf(EM)); sk.setThumbTintList(ColorStateList.valueOf(TX));
+                if (k == 0) dv.kGroesse = 3f + 0.37f * sstart[k]; else dv.kDeck = 0.15f + 0.85f * sstart[k] / 100f;
+                sk.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                    public void onProgressChanged(SeekBar s2, int p, boolean u) {
+                        if (kk == 0) dv.kGroesse = 3f + 0.37f * p; else dv.kDeck = 0.15f + 0.85f * p / 100f;
+                    }
+                    public void onStartTrackingTouch(SeekBar s2) { }
+                    public void onStopTrackingTouch(SeekBar s2) { }
+                });
+                sz.addView(sk, new LinearLayout.LayoutParams(0, -2, 1f));
+                kPanel.addView(sz, lp(-1, -2, 0, 2, 0, 0));
+            }
+            TextView kfertig = knopf(this, "Fertig", EM, 0, TX, 14);
+            kfertig.setOnClickListener(v -> { radAus.run(); hinweis.setText(NORMAL); });
+            kPanel.addView(kfertig, lp(-1, -2, 0, 6, 0, 0));
+            kol.setOnClickListener(v -> {
+                if (!dv.hatMotiv()) { toast("Erst ein Motiv wählen"); return; }
+                if (dv.kolorieren) { radAus.run(); hinweis.setText(NORMAL); return; }
+                if (dv.wickelAn()) { toast("Zum Kolorieren erst „Umwickeln“ ausschalten"); return; }
+                radAus.run();
+                dv.verformen = false; dv.skizzieren = false; dv.schneidenAbbruch();
+                schalter(verf, false); schalter(dehn, false); schalter(skizze, false); schalter(sch, false);
+                stifte.setVisibility(View.GONE); rpz.setVisibility(View.GONE);
+                dv.kolorieren = true; schalter(kol, true); kPanel.setVisibility(View.VISIBLE);
+                for (LinearLayout zz : zlRef) if (zz != null) zz.setVisibility(View.GONE);
+                werkAnz.run();
+                hinweis.setText("FARBE WÄHLEN · TIPPEN = FÜLLEN · WISCHEN = MALEN");
+                dv.invalidate();
+            });
+            reg.addView(kPanel, lp(-1, -2, 0, 8, 0, 0));
             reg.addView(zl[0], lp(-1, -2, 0, 8, 0, 0));
             reg.addView(zl[1], lp(-1, -2, 0, 6, 0, 0));
             reg.addView(zl[2], lp(-1, -2, 0, 6, 0, 0));
