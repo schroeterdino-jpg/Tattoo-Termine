@@ -505,6 +505,8 @@ public class DesignView extends View {
     }
 
     private boolean kPend = false;
+    boolean kSchutz = true;
+    private boolean[] kMask; private int[] kBasis;
 
     private boolean kTouch(MotionEvent e) {
         Teil t0 = aktiv();
@@ -516,7 +518,7 @@ public class DesignView extends View {
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (!kDown) break;
-                if (kPend && Math.hypot(x - kx0, y - ky0) > Ui.dp(6)) {
+                if (kPend && Math.hypot(x - kx0, y - ky0) > Ui.dp(kWerk == 0 ? 20 : 6)) {
                     kMoved = true; kPend = false;
                     if (kWerk != 0) { malen(t0, kx0, ky0, true); malen(t0, x, y, false); }
                 } else if (!kPend && kWerk != 0) malen(t0, x, y, false);
@@ -525,9 +527,9 @@ public class DesignView extends View {
                 if (kDown && kPend) {
                     if (kWerk == 0) fuellen(t0, kx0, ky0); else malen(t0, kx0, ky0, true);
                 }
-                kDown = false; kPend = false; kLx = -1;
+                kDown = false; kPend = false; kLx = -1; kMask = null; kBasis = null;
                 break;
-            default: kLx = -1; kDown = false; kPend = false;
+            default: kLx = -1; kDown = false; kPend = false; kMask = null; kBasis = null;
         }
         invalidate();
         return true;
@@ -542,7 +544,18 @@ public class DesignView extends View {
     private void malen(Teil t, float x, float y, boolean neu) {
         float[] q = kLokal(t, x, y);
         if (q == null) return;
-        if (neu) { merke(); farbeBereit(t); kLx = -1; }
+        if (neu) {
+            merke(); farbeBereit(t); kLx = -1;
+            kMask = null; kBasis = null;
+            if (kSchutz && kWerk != 4) {
+                kMask = flaeche(t, Math.round(q[0] - 0.5f), Math.round(q[1] - 0.5f), null);
+                if (kMask != null) {
+                    int w0 = t.farbe.getWidth(), h0 = t.farbe.getHeight();
+                    kBasis = new int[w0 * h0];
+                    t.farbe.getPixels(kBasis, 0, w0, 0, 0, w0, h0);
+                }
+            }
+        }
         if (t.farbe == null) return;
         float r = Math.max(0.8f, Ui.dp(kGroesse) / (t.sc * vz));
         int a = Math.round(255f * kDeck);
@@ -580,6 +593,21 @@ public class DesignView extends View {
                 }
             }
         }
+        if (kMask != null && kBasis != null) {
+            int w = t.farbe.getWidth(), h = t.farbe.getHeight();
+            int bx0 = Math.max(0, (int) Math.floor(Math.min(x0, q[0]) - r - 3)), bx1 = Math.min(w - 1, (int) Math.ceil(Math.max(x0, q[0]) + r + 3));
+            int by0 = Math.max(0, (int) Math.floor(Math.min(y0, q[1]) - r - 3)), by1 = Math.min(h - 1, (int) Math.ceil(Math.max(y0, q[1]) + r + 3));
+            int bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
+            if (bw > 0 && bh > 0) {
+                int[] rp = new int[bw * bh];
+                t.farbe.getPixels(rp, 0, bw, bx0, by0, bw, bh);
+                for (int yy = 0; yy < bh; yy++) for (int xx = 0; xx < bw; xx++) {
+                    int gi = (by0 + yy) * w + bx0 + xx;
+                    if (!kMask[gi]) rp[yy * bw + xx] = kBasis[gi];
+                }
+                t.farbe.setPixels(rp, 0, bw, bx0, by0, bw, bh);
+            }
+        }
         kLx = q[0]; kLy = q[1];
     }
 
@@ -608,13 +636,15 @@ public class DesignView extends View {
         return o;
     }
 
-    /** Antippen: die Flaeche bis zu den dunklen Linien des Motivs fuellen. */
-    private void fuellen(Teil t, float x, float y) {
-        float[] q = kLokal(t, x, y);
-        if (q == null) return;
+    private void meldung(String t) {
+        if (rueck != null) rueck.los(t.toUpperCase());
+        try { android.widget.Toast.makeText(getContext(), t, android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable x) { }
+    }
+
+    /** Die Flaeche um einen Punkt, begrenzt von den dunklen Linien des Motivs (etwas unter die Linie hinein). null = keine geschlossene Flaeche. */
+    private boolean[] flaeche(Teil t, int sx, int sy, String[] grund) {
         int w = t.anzeige.getWidth(), h = t.anzeige.getHeight();
-        int sx = Math.round(q[0] - 0.5f), sy = Math.round(q[1] - 0.5f);
-        if (sx < 0 || sy < 0 || sx >= w || sy >= h) { if (rueck != null) rueck.los("DA IST KEIN MOTIV · IN DAS MOTIV TIPPEN"); return; }
+        if (sx < 0 || sy < 0 || sx >= w || sy >= h) { if (grund != null) grund[0] = "Da ist kein Motiv. In das Motiv tippen."; return null; }
         int[] ap = new int[w * h];
         t.anzeige.getPixels(ap, 0, w, 0, 0, w, h);
         boolean[] blk = new boolean[w * h];
@@ -625,7 +655,17 @@ public class DesignView extends View {
         }
         int rr = Math.max(1, Math.round(Math.max(w, h) / 500f));
         boolean[] bd = erweitern(blk, w, h, rr);
-        if (bd[sy * w + sx]) { if (rueck != null) rueck.los("AUF DIE LINIE GETIPPT · BITTE IN DIE FLÄCHE TIPPEN"); return; }
+        if (bd[sy * w + sx]) {
+            // knapp neben der Linie: naechste freie Stelle in der Naehe nehmen
+            boolean ok = false;
+            int R = 4 * rr + 4;
+            for (int d = 1; d <= R && !ok; d++) for (int dy = -d; dy <= d && !ok; dy++) for (int dx = -d; dx <= d && !ok; dx++) {
+                if (Math.max(Math.abs(dx), Math.abs(dy)) != d) continue;
+                int x2 = sx + dx, y2 = sy + dy;
+                if (x2 >= 0 && y2 >= 0 && x2 < w && y2 < h && !bd[y2 * w + x2]) { sx = x2; sy = y2; ok = true; }
+            }
+            if (!ok) { if (grund != null) grund[0] = "Auf die Linie getippt. Bitte in die Fläche tippen."; return null; }
+        }
         boolean[] fill = new boolean[w * h];
         int[] stack = new int[w * h];
         int sp0 = 0, cnt = 0;
@@ -639,8 +679,18 @@ public class DesignView extends View {
             if (yy > 0 && !fill[i - w] && !bd[i - w]) { fill[i - w] = true; stack[sp0++] = i - w; }
             if (yy < h - 1 && !fill[i + w] && !bd[i + w]) { fill[i + w] = true; stack[sp0++] = i + w; }
         }
-        if (cnt > 0.4f * w * h) { if (rueck != null) rueck.los("FLÄCHE NICHT GESCHLOSSEN · LINIE HAT EINE LÜCKE · MIT DEM PINSEL SCHLIESSEN"); return; }
-        boolean[] fd = erweitern(fill, w, h, rr);
+        if (cnt > 0.4f * w * h) { if (grund != null) grund[0] = "Die Fläche ist nicht geschlossen (Lücke in der Linie)."; return null; }
+        return erweitern(fill, w, h, rr);
+    }
+
+    /** Antippen: die Flaeche bis zu den dunklen Linien des Motivs fuellen. */
+    private void fuellen(Teil t, float x, float y) {
+        float[] q = kLokal(t, x, y);
+        if (q == null) return;
+        String[] grund = new String[1];
+        boolean[] fd = flaeche(t, Math.round(q[0] - 0.5f), Math.round(q[1] - 0.5f), grund);
+        if (fd == null) { meldung(grund[0] == null ? "Hier ging das Füllen nicht." : grund[0]); return; }
+        int w = t.anzeige.getWidth(), h = t.anzeige.getHeight();
         merke();
         farbeBereit(t);
         int[] fp = new int[w * h];
