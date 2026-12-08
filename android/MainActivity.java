@@ -2600,7 +2600,11 @@ public class MainActivity extends Activity {
             if (dv.arm == null) { toast("Erst ein Hintergrundbild wählen"); return; }
             boolean koerperVorlage = z.length >= 3 && (z[0].equals("ganz") || z[0].equals("ganz2") || z[0].equals("kopf"))
                     && Math.abs(sp.getLong("koerperStempel", 0L) - designDatei("arm.jpg").lastModified()) < 2000;
-            if (koerperVorlage && dv.armAuto(() -> umwickelnDialog(dv))) return;
+            if (koerperVorlage) {
+                Bitmap mk = (z[0].equals("ganz") || z[0].equals("ganz2")) ? koerperAsset("koerper_maske_" + z[0] + "_" + (((Integer.parseInt(z[1]) % 12) + 12) % 12) + ".png", 1) : null;
+                int mp = Math.round(1800 * 0.02f);
+                if (dv.armAuto(mk, 4, mp, () -> umwickelnDialog(dv))) return;
+            }
             toast("Vier Punkte an die Körperkanten tippen");
             dv.armMarkieren(() -> umwickelnDialog(dv));
             return;

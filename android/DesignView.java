@@ -1133,41 +1133,59 @@ public class DesignView extends View {
     }
 
     /** Sucht die Koerperkanten an beiden Enden des Motivs selbst (fuer Koerper-Vorlagen). */
-    boolean armAuto(Runnable fertig) {
+    boolean armAuto(Bitmap mask, int ms, int mpad, Runnable fertig) {
         Teil t = aktiv();
         if (t == null || arm == null || bildR.width() < 1f) return false;
-        float sf = bildR.width() / arm.getWidth();
+        final float sf = bildR.width() / arm.getWidth();
         int bgc = arm.getPixel(2, 2);
         float w = t.orig.getWidth(), h = t.orig.getHeight();
         Matrix m = t.matrix();
         float[] o = {0, 0, 1, 0, 0, -h * 0.45f, 0, h * 0.45f};
         m.mapPoints(o);
+        float cx0 = o[0], cy0 = o[1];
         float ux = o[2] - o[0], uy = o[3] - o[1], ul = (float) Math.hypot(ux, uy);
         if (ul < 1e-3f) return false;
         ux /= ul; uy /= ul;
-        float maxD = w * t.sc * 0.5f * 1.25f;
+        float maxD = w * t.sc * 0.5f * (mask != null ? 2f : 1.25f);
         float[][] ende = {{o[4], o[5]}, {o[6], o[7]}};
         if (ende[0][1] > ende[1][1]) { float[] x = ende[0]; ende[0] = ende[1]; ende[1] = x; }
+        int lab = 0;
+        if (mask != null) {
+            float[][] kand = {{cx0, cy0}, ende[0], ende[1]};
+            for (float[] kd : kand) { lab = maskLabel(mask, ms, mpad, sf, kd[0], kd[1]); if (lab != 0) break; }
+            if (lab == 0) return false;
+        }
         ArrayList<float[]> pk = new ArrayList<>();
         for (int e = 0; e < 2; e++) {
+            float sx = ende[e][0], sy = ende[e][1];
+            if (mask != null) {
+                // Startpunkt ggf. zur Mitte hin auf den Arm schieben
+                float dx = cx0 - sx, dy = cy0 - sy, dl = (float) Math.hypot(dx, dy);
+                int tries = 0;
+                while (maskLabel(mask, ms, mpad, sf, sx, sy) != lab && tries < 80 && dl > 1f) { sx += dx / dl * 4f; sy += dy / dl * 4f; tries++; }
+                if (maskLabel(mask, ms, mpad, sf, sx, sy) != lab) return false;
+            }
             float[] r = new float[2];
             for (int sg = 0; sg < 2; sg++) {
-                float d = 0;
-                float dir = sg == 0 ? -1f : 1f;
+                float dir = sg == 0 ? -1f : 1f, d;
                 boolean ok = true;
                 for (d = 0; d < maxD; d += 1f) {
-                    int ax = Math.round((ende[e][0] + dir * ux * d - bildR.left) / sf), ay = Math.round((ende[e][1] + dir * uy * d - bildR.top) / sf);
-                    if (ax < 0 || ay < 0 || ax >= arm.getWidth() || ay >= arm.getHeight()) break;
-                    int px = arm.getPixel(ax, ay);
-                    int df = Math.max(Math.abs(((px >> 16) & 255) - ((bgc >> 16) & 255)), Math.max(Math.abs(((px >> 8) & 255) - ((bgc >> 8) & 255)), Math.abs((px & 255) - (bgc & 255))));
-                    if (d == 0 && df < 35) { ok = false; break; }
-                    if (df < 35) break;
+                    float px = sx + dir * ux * d, py = sy + dir * uy * d;
+                    if (mask != null) {
+                        if (maskLabel(mask, ms, mpad, sf, px, py) != lab) break;
+                    } else {
+                        int ax = Math.round((px - bildR.left) / sf), ay = Math.round((py - bildR.top) / sf);
+                        if (ax < 0 || ay < 0 || ax >= arm.getWidth() || ay >= arm.getHeight()) break;
+                        int pc = arm.getPixel(ax, ay);
+                        int df = Math.max(Math.abs(((pc >> 16) & 255) - ((bgc >> 16) & 255)), Math.max(Math.abs(((pc >> 8) & 255) - ((bgc >> 8) & 255)), Math.abs((pc & 255) - (bgc & 255))));
+                        if (d == 0 && df < 35) { ok = false; break; }
+                        if (df < 35) break;
+                    }
                 }
                 if (!ok) return false;
                 r[sg] = d;
             }
-            // links = kleinerer x-Wert
-            float xa = ende[e][0] - ux * r[0], ya = ende[e][1] - uy * r[0], xb = ende[e][0] + ux * r[1], yb = ende[e][1] + uy * r[1];
+            float xa = sx - ux * r[0], ya = sy - uy * r[0], xb = sx + ux * r[1], yb = sy + uy * r[1];
             if (xb < xa) { float tx = xa, ty = ya; xa = xb; ya = yb; xb = tx; yb = ty; }
             pk.add(new float[]{xa, ya}); pk.add(new float[]{xb, yb});
         }
@@ -1179,6 +1197,15 @@ public class DesignView extends View {
         if (ok && fertig != null) post(fertig);
         invalidate();
         return ok;
+    }
+
+    /** Welcher Arm (1 = links im Bild, 2 = rechts) liegt an dieser Stelle vorne? 0 = keiner. */
+    private int maskLabel(Bitmap mask, int ms, int mpad, float sf, float x, float y) {
+        int mx = Math.round(((x - bildR.left) / sf - mpad) / ms), my = Math.round(((y - bildR.top) / sf - mpad) / ms);
+        if (mx < 0 || my < 0 || mx >= mask.getWidth() || my >= mask.getHeight()) return 0;
+        int pc = mask.getPixel(mx, my);
+        if ((pc >>> 24) < 128) return 0;
+        return ((pc >> 16) & 255) > 128 ? 1 : (((pc >> 8) & 255) > 128 ? 2 : 0);
     }
 
     /** Aus den vier Punkten (links oben, rechts oben, links unten, rechts unten) die Armform fuers Foto bauen. */
