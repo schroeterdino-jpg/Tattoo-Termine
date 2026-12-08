@@ -504,25 +504,30 @@ public class DesignView extends View {
         return new float[]{q[0] + t.orig.getWidth() / 2f, q[1] + t.orig.getHeight() / 2f};
     }
 
+    private boolean kPend = false;
+
     private boolean kTouch(MotionEvent e) {
         Teil t0 = aktiv();
         if (t0 == null) return false;
-        if (e.getPointerCount() >= 2) { kLx = -1; return true; }
         float x = e.getX(), y = e.getY();
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                kDown = true; kMoved = false; kx0 = x; ky0 = y;
-                if (kWerk != 0) malen(t0, x, y, true);
+                kDown = true; kMoved = false; kPend = true; kx0 = x; ky0 = y; kLx = -1;
                 break;
             case MotionEvent.ACTION_MOVE:
-                if (Math.hypot(x - kx0, y - ky0) > Ui.dp(10)) kMoved = true;
-                if (kWerk != 0 && kDown) malen(t0, x, y, false);
+                if (!kDown) break;
+                if (kPend && Math.hypot(x - kx0, y - ky0) > Ui.dp(6)) {
+                    kMoved = true; kPend = false;
+                    if (kWerk != 0) { malen(t0, kx0, ky0, true); malen(t0, x, y, false); }
+                } else if (!kPend && kWerk != 0) malen(t0, x, y, false);
                 break;
             case MotionEvent.ACTION_UP:
-                if (kWerk == 0 && kDown && !kMoved) fuellen(t0, x, y);
-                kDown = false; kLx = -1;
+                if (kDown && kPend) {
+                    if (kWerk == 0) fuellen(t0, kx0, ky0); else malen(t0, kx0, ky0, true);
+                }
+                kDown = false; kPend = false; kLx = -1;
                 break;
-            default: kLx = -1;
+            default: kLx = -1; kDown = false; kPend = false;
         }
         invalidate();
         return true;
@@ -539,7 +544,7 @@ public class DesignView extends View {
         if (q == null) return;
         if (neu) { merke(); farbeBereit(t); kLx = -1; }
         if (t.farbe == null) return;
-        float r = Math.max(1f, Ui.dp(kGroesse) / t.sc);
+        float r = Math.max(0.8f, Ui.dp(kGroesse) / (t.sc * vz));
         int a = Math.round(255f * kDeck);
         Canvas c = new Canvas(t.farbe);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1412,7 +1417,17 @@ public class DesignView extends View {
     }
 
     // ------------------------------------------------------------------ Beruehrung
+    private boolean kZoom = false;
+
     @Override public boolean onTouchEvent(MotionEvent ev) {
+        if (kolorieren && !markieren && !ansichtModus) {
+            if (ev.getPointerCount() >= 2) { kZoom = true; kDown = false; kPend = false; kLx = -1; }
+            if (kZoom) {
+                MotionEvent z = MotionEvent.obtain(ev);
+                int act = ev.getActionMasked();
+                try { return ansichtTouch(z); } finally { z.recycle(); if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) kZoom = false; }
+            }
+        }
         MotionEvent e = MotionEvent.obtain(ev);
         float a = (verformen && !skizzieren) ? 0.8f : 1f;
         if (ansichtModus) {
