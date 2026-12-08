@@ -1953,7 +1953,7 @@ public class MainActivity extends Activity {
             if (dv.ansichtModus && !dv.ansichtGezoomt()) dv.ansichtAufMotiv(2.6f);
             schalter(zoom, dv.ansichtModus);
             if (!dv.ansichtModus && dv.ansichtGezoomt()) { /* Ansicht bleibt, Motiv wieder bearbeitbar */ }
-            hinweis.setText(dv.ansichtModus ? "ZOOM AN · MIT ZWEI FINGERN GROSS ZIEHEN, MIT EINEM FINGER VERSCHIEBEN · NOCHMAL TIPPEN = ZURÜCK ZUM BEARBEITEN" : "ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN");
+            hinweis.setText(dv.ansichtModus ? "ZOOM: 2 FINGER = GRÖSSER · 1 FINGER = SCHIEBEN · NOCHMAL TIPPEN = FERTIG" : "ZIEHEN \u00B7 DREHEN \u00B7 ZOOMEN");
         });
         zoom.setOnLongClickListener(v -> { dv.ansichtZurueck(); toast("Ansicht zurückgesetzt"); return true; });
         dehn.setOnClickListener(v -> {
@@ -2007,14 +2007,14 @@ public class MainActivity extends Activity {
             String[] kurz = {"Ziehen", "Dehnen", "Radieren", "Freistellen", "Ausschneiden", "Skizzieren", "Schw.-Weiß", "Zoom", "Weiß weg"};
             for (int i = 0; i < wz.length; i++) {
                 wz[i].setText(kurz[i].toUpperCase());
-                wz[i].setPadding(dp(2), dp(12), dp(2), dp(12));
+                wz[i].setPadding(dp(2), dp(10), dp(2), dp(10));
                 wz[i].setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, TypedValue.COMPLEX_UNIT_DIP);
                 leiste.addView(wz[i], lp(-1, -2, 0, i == 0 ? 0 : 6, 0, 0));
             }
             ScrollView ls = new ScrollView(this);
             ls.setVerticalScrollBarEnabled(false);
             ls.addView(leiste);
-            mitte.addView(ls, new LinearLayout.LayoutParams(dp(92), -1));
+            mitte.addView(ls, new LinearLayout.LayoutParams(dp(78), -1));
 
             // Ebenen-Streifen: jedes Teil als kleines Bild
             final LinearLayout ebenen = new LinearLayout(this);
@@ -2028,14 +2028,14 @@ public class MainActivity extends Activity {
                     final int k = i;
                     ImageView iv = new ImageView(this);
                     iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                    iv.setPadding(dp(4), dp(4), dp(4), dp(4));
+                    iv.setPadding(dp(3), dp(3), dp(3), dp(3));
                     iv.setImageBitmap(dv.teilThumb(i));
                     iv.setBackground(new Ui.Cut(PN, i == dv.auswahl() ? EM : LN, 2, 8));
                     iv.setOnClickListener(v -> dv.waehle(k));
-                    ebenen.addView(iv, lp(dp(58), dp(58), 0, 0, 8, 0));
+                    ebenen.addView(iv, lp(dp(42), dp(42), 0, 0, 8, 0));
                 }
-                plus.setPadding(dp(8), dp(10), dp(8), dp(10));
-                ebenen.addView(plus, lp(dp(58), dp(58), 0, 0, 0, 0));
+                plus.setPadding(dp(6), dp(6), dp(6), dp(6));
+                ebenen.addView(plus, lp(dp(42), dp(42), 0, 0, 0, 0));
             };
             dv.teileCb = ebenenNeu;
             plus.setText("+");
@@ -2077,7 +2077,7 @@ public class MainActivity extends Activity {
             menue.setGravity(Gravity.CENTER);
             final TextView[] akF = ak; final String[] aknF = akn;
             menue.setOnClickListener(v -> dialog().setTitle("Werkzeuge").setItems(aknF, (d, wi) -> akF[wi].performClick()).setNegativeButton("Abbrechen", null).show());
-            zl[0].addView(menue, new LinearLayout.LayoutParams(-1, dp(40)));
+            zl[0].addView(menue, new LinearLayout.LayoutParams(-1, dp(34)));
             kHide.add(zl[0]); kHide.add(zl[1]); kHide.add(zl[2]);
             final TextView[] werk = new TextView[5];
             String[] wn = {"Füllen", "Pinsel", "Weich", "Sprühen", "Farbe weg"};
