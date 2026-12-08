@@ -564,6 +564,7 @@ public class DesignView extends View {
         this.arm = arm;
         this.armOrig = arm;
         this.armWinkel = 0f;
+        wC = null; wFoto = false; armMarke = false;
         teile.clear();
         geloescht.clear();
         stand.clear();
@@ -635,6 +636,7 @@ public class DesignView extends View {
     /** L/R: je Ansicht und Bildzeile der linke/rechte Rand des Koerpers in Bildpunkten (-1 = leer). */
     void wickelDaten(int[][] L, int[][] R, int frame) {
         int k = L.length, rows = L[0].length;
+        wFoto = false;
         wC = new float[k][rows]; wR = new float[k][rows]; wRef = new float[rows];
         int[] cnt = new int[rows];
         for (int f = 0; f < k; f++) for (int y = 0; y < rows; y++) {
@@ -675,6 +677,77 @@ public class DesignView extends View {
         }
         invalidate();
         return t.wickel;
+    }
+
+    // ---- Umwickeln auf einem eigenen Foto: vier Punkte an die Armkanten
+    boolean wFoto = false, armMarke = false;
+    private final ArrayList<float[]> armPunkte = new ArrayList<>();
+    private Runnable armFertig;
+    private float mDx, mDy; private boolean mDown;
+
+    void armMarkieren(Runnable fertig) { armPunkte.clear(); armMarke = true; armFertig = fertig; invalidate(); }
+    void armMarkeAbbrechen() { armMarke = false; armPunkte.clear(); invalidate(); }
+
+    private boolean markTouch(MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN: mDx = e.getX(); mDy = e.getY(); mDown = true; break;
+            case MotionEvent.ACTION_UP:
+                if (mDown && Math.hypot(e.getX() - mDx, e.getY() - mDy) < Ui.dp(24)) {
+                    armPunkte.add(new float[]{e.getX(), e.getY()});
+                    if (armPunkte.size() >= 4) {
+                        armMarke = false;
+                        Runnable r = armFertig;
+                        if (wickelFoto() && r != null) post(r);
+                        armPunkte.clear();
+                    }
+                }
+                mDown = false; break;
+            case MotionEvent.ACTION_CANCEL: mDown = false; break;
+        }
+        invalidate();
+        return true;
+    }
+
+    private void markZeichnen(Canvas c) {
+        Paint mp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        mp.setStrokeWidth(Ui.dp(2)); mp.setStyle(Paint.Style.STROKE); mp.setColor(0xFFD4AF37);
+        if (armPunkte.size() >= 3) c.drawLine(armPunkte.get(0)[0], armPunkte.get(0)[1], armPunkte.get(2)[0], armPunkte.get(2)[1], mp);
+        if (armPunkte.size() >= 4) c.drawLine(armPunkte.get(1)[0], armPunkte.get(1)[1], armPunkte.get(3)[0], armPunkte.get(3)[1], mp);
+        mp.setStyle(Paint.Style.FILL);
+        for (float[] q : armPunkte) { mp.setColor(0xFFD4AF37); c.drawCircle(q[0], q[1], Ui.dp(7), mp); }
+        String[] tx = {"1/4: linke Armkante OBEN antippen", "2/4: rechte Armkante OBEN antippen", "3/4: linke Armkante UNTEN antippen", "4/4: rechte Armkante UNTEN antippen"};
+        String t = tx[Math.min(3, armPunkte.size())];
+        mp.setTextSize(Ui.dp(15)); mp.setFakeBoldText(true);
+        float tw = mp.measureText(t);
+        mp.setColor(0xCC000000);
+        c.drawRect(bildR.left + Ui.dp(6), bildR.top + Ui.dp(6), bildR.left + Ui.dp(18) + tw, bildR.top + Ui.dp(40), mp);
+        mp.setColor(0xFFD4AF37);
+        c.drawText(t, bildR.left + Ui.dp(12), bildR.top + Ui.dp(29), mp);
+    }
+
+    /** Aus den vier Punkten (links oben, rechts oben, links unten, rechts unten) die Armform fuers Foto bauen. */
+    boolean wickelFoto() {
+        if (arm == null || armPunkte.size() < 4) return false;
+        float[] p1 = armPunkte.get(0), p2 = armPunkte.get(1), p3 = armPunkte.get(2), p4 = armPunkte.get(3);
+        int rows = arm.getHeight();
+        float sf = bildR.width() / arm.getWidth();
+        int[][] L = new int[1][rows], R = new int[1][rows];
+        for (int yb = 0; yb < rows; yb++) {
+            float yv = bildR.top + (yb + 0.5f) * bildR.height() / rows;
+            float dl = p3[1] - p1[1], dr = p4[1] - p2[1];
+            float tl = Math.abs(dl) < 1f ? 0f : Math.max(0f, Math.min(1f, (yv - p1[1]) / dl));
+            float tr = Math.abs(dr) < 1f ? 0f : Math.max(0f, Math.min(1f, (yv - p2[1]) / dr));
+            float xl = p1[0] + (p3[0] - p1[0]) * tl, xr = p2[0] + (p4[0] - p2[0]) * tr;
+            if (xr < xl) { float tmp = xl; xl = xr; xr = tmp; }
+            int a = Math.max(1, Math.round((xl - bildR.left) / sf)), b = Math.round((xr - bildR.left) / sf);
+            if (b < a + 2) b = a + 2;
+            L[0][yb] = a; R[0][yb] = b;
+        }
+        wickelDaten(L, R, 0);
+        wFoto = true;
+        Teil t = aktiv();
+        if (t != null && !t.wickel) wickelUmschalten();
+        return true;
     }
 
     boolean wickelAn() { Teil t = aktiv(); return t != null && t.wickel; }
@@ -864,6 +937,7 @@ public class DesignView extends View {
             }
             c.restore();
         }
+        if (griffe && armMarke) markZeichnen(c);
         if (griffe && schneiden && schnitt != null && schnitt.size() > 1) {
             Path p = new Path();
             p.moveTo(schnitt.get(0)[0], schnitt.get(0)[1]);
@@ -1171,6 +1245,7 @@ public class DesignView extends View {
 
     private boolean verarbeite(MotionEvent e) {
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+        if (armMarke) return markTouch(e);
         if (schneiden) {
             float x = e.getX(), y = e.getY();
             switch (e.getActionMasked()) {

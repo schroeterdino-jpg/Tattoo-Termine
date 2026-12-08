@@ -2377,12 +2377,15 @@ public class MainActivity extends Activity {
     /** Motiv um Arm oder Bein legen (Zylinder): ein/aus und Breite. */
     void umwickelnDialog(final DesignView dv) {
         String[] z = sp.getString("koerperInfo", "").split(";");
-        if (z.length < 3 || !(z[0].equals("arm") || z[0].equals("bein"))) {
-            toast("Zum Umwickeln zuerst Arm oder Bein wählen");
+        final boolean vorlage = z.length >= 3 && (z[0].equals("arm") || z[0].equals("bein"));
+        if (!vorlage && !(dv.wFoto && dv.wickelBereit())) {
+            if (dv.arm == null) { toast("Erst ein Hintergrundbild wählen"); return; }
+            toast("Vier Punkte an die Armkanten tippen");
+            dv.armMarkieren(() -> umwickelnDialog(dv));
             return;
         }
-        final String satz = z[0]; final int frame = Integer.parseInt(z[1]);
-        if (!dv.wickelBereit()) {
+        final String satz = vorlage ? z[0] : "arm"; final int frame = vorlage ? Integer.parseInt(z[1]) : 0;
+        if (vorlage && (!dv.wickelBereit() || dv.wFoto)) {
             toast("Einen Moment …");
             bg.execute(() -> {
                 final int[][][] si = silhouetten(satz);
@@ -2410,12 +2413,28 @@ public class MainActivity extends Activity {
             public void onStartTrackingTouch(SeekBar s) { }
             public void onStopTrackingTouch(SeekBar s) { }
         });
-        b.addView(tv(this, "Schmal = Motiv nur vorne, breit = geht weit um den Arm herum. Dazu unten „360° Ansicht“ benutzen.", 12, GR, false), lp(-2, -2, 0, 4, 0, 6));
+        final android.app.AlertDialog[] dlgW = new android.app.AlertDialog[1];
+        if (dv.wFoto) {
+            b.addView(tv(this, "UM DEN ARM DREHEN", 11, GR, true), lp(-2, -2, 0, 10, 0, 0));
+            final SeekBar sd = new SeekBar(this);
+            sd.setMax(360);
+            sd.setProgressTintList(ColorStateList.valueOf(EM)); sd.setThumbTintList(ColorStateList.valueOf(TX));
+            b.addView(sd, lp(-1, -2, 0, 8, 0, 6));
+            sd.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                public void onProgressChanged(SeekBar s, int p, boolean u) { if (u) dv.wickelFrame(p / 30f); }
+                public void onStartTrackingTouch(SeekBar s) { }
+                public void onStopTrackingTouch(SeekBar s) { }
+            });
+            TextView neu = knopf(this, "Armkanten neu setzen", PN, LN, TX, 13);
+            neu.setOnClickListener(v -> { if (dlgW[0] != null) dlgW[0].dismiss(); if (dv.wickelAn()) dv.wickelUmschalten(); dv.wickelFrame(0); dv.armMarkieren(() -> umwickelnDialog(dv)); toast("Vier Punkte an die Armkanten tippen"); });
+            b.addView(neu, lp(-1, -2, 0, 6, 0, 4));
+        }
+        b.addView(tv(this, dv.wFoto ? "Schmal = Motiv nur vorne, breit = geht weit um den Arm herum." : "Schmal = Motiv nur vorne, breit = geht weit um den Arm herum. Dazu unten „360° Ansicht“ benutzen.", 12, GR, false), lp(-2, -2, 0, 4, 0, 6));
         an.setOnClickListener(v -> {
             boolean ein = dv.wickelUmschalten();
             an.setText(ein ? "Um den Körper gelegt: AN" : "Um den Körper gelegt: AUS");
         });
-        dialog().setTitle("Um den Körper legen").setView(b).setPositiveButton("Fertig", null).show();
+        dlgW[0] = dialog().setTitle("Um den Körper legen").setView(b).setPositiveButton("Fertig", null).show();
     }
 
     /** Hintergrundbild drehen: 90-Grad-Knoepfe und feiner Regler. */
