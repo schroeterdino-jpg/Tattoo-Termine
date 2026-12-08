@@ -648,13 +648,31 @@ public class DesignView extends View {
         int[] ap = new int[w * h];
         t.anzeige.getPixels(ap, 0, w, 0, 0, w, h);
         boolean[] blk = new boolean[w * h];
+        float[] lm = new float[w * h];
         for (int i = 0; i < ap.length; i++) {
             int p = ap[i];
-            float l = (0.299f * ((p >> 16) & 255) + 0.587f * ((p >> 8) & 255) + 0.114f * (p & 255)) / 255f;
-            blk[i] = (p >>> 24) >= 110 && l < 0.55f;
+            lm[i] = (0.299f * ((p >> 16) & 255) + 0.587f * ((p >> 8) & 255) + 0.114f * (p & 255)) / 255f;
+        }
+        // Mittlere Helligkeit der Umgebung (Summentabelle): so werden auch helle, feine Linien auf Haut erkannt
+        double[] ig = new double[(w + 1) * (h + 1)];
+        for (int y = 0; y < h; y++) {
+            double rs = 0;
+            for (int x = 0; x < w; x++) { rs += lm[y * w + x]; ig[(y + 1) * (w + 1) + x + 1] = ig[y * (w + 1) + x + 1] + rs; }
+        }
+        int wr = Math.max(4, Math.max(w, h) / 60);
+        for (int y = 0; y < h; y++) {
+            int ya = Math.max(0, y - wr), yb = Math.min(h, y + wr + 1);
+            for (int x = 0; x < w; x++) {
+                int i = y * w + x;
+                if ((ap[i] >>> 24) < 110) continue;
+                int xa = Math.max(0, x - wr), xb = Math.min(w, x + wr + 1);
+                double sum = ig[yb * (w + 1) + xb] - ig[ya * (w + 1) + xb] - ig[yb * (w + 1) + xa] + ig[ya * (w + 1) + xa];
+                float mean = (float) (sum / ((xb - xa) * (yb - ya)));
+                blk[i] = lm[i] < 0.45f || lm[i] < mean - 0.07f;
+            }
         }
         // Erst genau, dann immer grosszuegiger Luecken in den Linien schliessen
-        float[] teiler = {500f, 220f, 110f};
+        float[] teiler = {500f, 220f, 110f, 65f};
         String letzter = "Die Fläche ist nicht geschlossen (Lücke in der Linie).";
         for (float tl : teiler) {
             int rr = Math.max(1, Math.round(Math.max(w, h) / tl));
