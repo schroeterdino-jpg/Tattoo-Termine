@@ -1266,6 +1266,7 @@ public class MainActivity extends Activity {
     // id, Beschriftung, Satz (null = nur ein Bild), Startbild (30-Grad-Schritte)
     static final String[][] KTEILE = {
         {"ganz_vorne", "Ganzer Körper vorne (Handrücken vorn)", "ganz", "0"}, {"ganz_hinten", "Ganzer Körper hinten (Handrücken vorn)", "ganz", "6"},
+        {"ganz3_vorne", "Ganzer Körper vorne (Arme hängend)", "ganz3", "0"}, {"ganz3_hinten", "Ganzer Körper hinten (Arme hängend)", "ganz3", "6"},
         {"ganz2_vorne", "Ganzer Körper vorne (Innenseite Arme)", "ganz2", "0"}, {"ganz2_hinten", "Ganzer Körper hinten (Innenseite Arme)", "ganz2", "6"},
         {"brust", "Brust / Bauch", null, "0"}, {"ruecken", "Rücken", null, "0"},
         {"arm_vorne", "Arm vorne (Innenseite)", "arm", "3"}, {"arm_hinten", "Arm hinten (Außenseite)", "arm", "9"},
@@ -1387,9 +1388,9 @@ public class MainActivity extends Activity {
         String[] z = info.split(";");
         if (z.length < 3) {
             // Nichts gemerkt: gleich hier fragen, was gedreht werden soll
-            final String[] namen = {"Arm", "Bein", "Kopf", "Ganzer Körper (Handrücken vorn)", "Ganzer Körper (Innenseite Arme)"};
-            final String[] saetze = {"arm", "bein", "kopf", "ganz", "ganz2"};
-            final String[] start = {"3", "0", "0", "0", "0"};
+            final String[] namen = {"Arm", "Bein", "Kopf", "Ganzer Körper (Handrücken vorn)", "Ganzer Körper (Innenseite Arme)", "Ganzer Körper (Arme hängend)"};
+            final String[] saetze = {"arm", "bein", "kopf", "ganz", "ganz2", "ganz3"};
+            final String[] start = {"3", "0", "0", "0", "0", "0"};
             dialog().setTitle("Was soll sich drehen?").setItems(namen, (d, w) -> {
                 sp.edit().putString("koerperInfo", saetze[w] + ";" + start[w] + ";" + hautTon).putLong("koerperStempel", designDatei("arm.jpg").lastModified()).apply();
                 Bitmap o = koerperHintergrund(koerperDatei(null, saetze[w], Integer.parseInt(start[w])), hautTon);
@@ -2079,7 +2080,7 @@ public class MainActivity extends Activity {
             dv.uvLader = new DesignView.UvLader() {
                 public String satz() {
                     String[] z = sp.getString("koerperInfo", "").split(";");
-                    return (z.length >= 3 && (z[0].equals("ganz") || z[0].equals("ganz2"))) ? z[0] : "";
+                    return (z.length >= 3 && (z[0].equals("ganz") || z[0].equals("ganz2") || z[0].equals("ganz3"))) ? z[0] : "";
                 }
                 public int frame() {
                     String[] z = sp.getString("koerperInfo", "").split(";");
@@ -2390,7 +2391,7 @@ public class MainActivity extends Activity {
             byte[][] jp = new byte[N][];
             java.util.HashMap<Integer, Bitmap> cache = new java.util.HashMap<>();
             boolean ok = true;
-            final boolean fein = satz.equals("ganz") || satz.equals("ganz2");
+            final boolean fein = satz.equals("ganz") || satz.equals("ganz2") || satz.equals("ganz3");
             try {
                 Paint pt = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
                 for (int st = 0; st < N && ok; st++) {
@@ -2663,10 +2664,10 @@ public class MainActivity extends Activity {
                 && Math.abs(sp.getLong("koerperStempel", 0L) - designDatei("arm.jpg").lastModified()) < 2000;
         if (!vorlage && !(dv.wFoto && dv.wickelBereit())) {
             if (dv.arm == null) { toast("Erst ein Hintergrundbild wählen"); return; }
-            boolean koerperVorlage = z.length >= 3 && (z[0].equals("ganz") || z[0].equals("ganz2") || z[0].equals("kopf"))
+            boolean koerperVorlage = z.length >= 3 && (z[0].equals("ganz") || z[0].equals("ganz2") || z[0].equals("ganz3") || z[0].equals("kopf"))
                     && Math.abs(sp.getLong("koerperStempel", 0L) - designDatei("arm.jpg").lastModified()) < 2000;
             if (koerperVorlage) {
-                Bitmap mk = (z[0].equals("ganz") || z[0].equals("ganz2")) ? koerperAsset("koerper_maske_" + z[0] + "_" + (((Integer.parseInt(z[1]) % 12) + 12) % 12) + ".png", 1) : null;
+                Bitmap mk = (z[0].equals("ganz") || z[0].equals("ganz2") || z[0].equals("ganz3")) ? koerperAsset("koerper_maske_" + z[0] + "_" + (((Integer.parseInt(z[1]) % 12) + 12) % 12) + ".png", 1) : null;
                 int mp = Math.round(1800 * 0.02f);
                 if (dv.armAuto(mk, 4, mp, () -> umwickelnDialog(dv))) return;
             }
