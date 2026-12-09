@@ -473,7 +473,7 @@ public class DesignView extends View {
 
     void merke() {
         ArrayList<Object[]> l = new ArrayList<>();
-        for (Teil t : teile) l.add(new Object[]{t, t.orig, t.anzeige, t.cx, t.cy, t.sc, t.rot, t.sw, t.gitter.clone(), t.verzerrt, t.farbe});
+        for (Teil t : teile) l.add(new Object[]{t, t.orig, t.anzeige, t.cx, t.cy, t.sc, t.rot, t.sw, t.gitter.clone(), t.verzerrt, t.farbe, new Object[]{t.dreid, t.dLimb, t.dK, t.dTh, t.dS, t.dRot, t.dU, t.dPix, t.dFPix, t.dw, t.dh}});
         stand.add(new Object[]{l, sel, new ArrayList<>(striche)});
         if (stand.size() > 30) stand.remove(0);
     }
@@ -493,6 +493,11 @@ public class DesignView extends View {
             System.arraycopy((float[]) o[8], 0, t.gitter, 0, t.gitter.length);
             t.verzerrt = (Boolean) o[9];
             t.farbe = (Bitmap) o[10];
+            Object[] d = (Object[]) o[11];
+            t.dreid = (Boolean) d[0]; t.dLimb = (Integer) d[1]; t.dK = (Integer) d[2];
+            t.dTh = (Float) d[3]; t.dS = (Float) d[4]; t.dRot = (Float) d[5]; t.dU = (Float) d[6];
+            t.dPix = (int[]) d[7]; t.dFPix = (int[]) d[8]; t.dw = (Integer) d[9]; t.dh = (Integer) d[10];
+            t.dBmp = null; t.dKey = "";
             teile.add(t);
         }
         sel = Math.min((Integer) s0[1], Math.max(0, teile.size() - 1));
@@ -1507,6 +1512,7 @@ public class DesignView extends View {
         int ux = Math.round(((t.cx - bildR.left) / sf - UV_PAD) / 2f - 0.5f), uy = Math.round(((t.cy - bildR.top) / sf - UV_PAD) / 2f - 0.5f);
         float[] a = uvAt(ux, uy);
         if (a == null) return false;
+        merke();
         float[] sx0 = uvAt(ux - 4, uy), sx1 = uvAt(ux + 4, uy), sy0 = uvAt(ux, uy - 4), sy1 = uvAt(ux, uy + 4);
         float gx = (sx1 != null && sx0 != null) ? sx1[1] - sx0[1] : 0f, gy = (sy1 != null && sy0 != null) ? sy1[1] - sy0[1] : 0f;
         float gl = (float) Math.hypot(gx, gy);
@@ -1549,6 +1555,7 @@ public class DesignView extends View {
             if (d < best) { best = d; bx = x; by = y; }
         }
         if (bx < 0 || best > 0.0009f) return false;
+        merke();
         float[] sx0 = uvAt(bx - 4, by), sx1 = uvAt(bx + 4, by), sy0 = uvAt(bx, by - 4), sy1 = uvAt(bx, by + 4);
         float gx = (sx1 != null && sx0 != null) ? sx1[1] - sx0[1] : 0f, gy = (sy1 != null && sy0 != null) ? sy1[1] - sy0[1] : 0f;
         float gl = (float) Math.hypot(gx, gy);
