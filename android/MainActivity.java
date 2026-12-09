@@ -2319,12 +2319,13 @@ public class MainActivity extends Activity {
                 int k = (k0 + i) % 12;
                 Bitmap o = koerperHintergrund(koerperDatei(null, satz, k), ton);
                 if (o == null) { toast("Ging nicht"); return; }
-                dv.armErsetzen(o); dv.wickelFrame(k);
+                dv.armErsetzen(o); dv.uvErzwinge(k); dv.wickelFrame(k);
                 Bitmap r = dv.rendern();
                 float f = 1920f / Math.max(r.getWidth(), r.getHeight());
                 fr[i] = f < 1f ? Bitmap.createScaledBitmap(r, Math.round(r.getWidth() * f), Math.round(r.getHeight() * f), true) : r;
             }
         } finally {
+            dv.uvErzwinge(-1);
             Bitmap o = koerperHintergrund(koerperDatei(null, satz, k0), ton);
             if (o != null) { dv.armErsetzen(o); dv.wickelFrame(k0); }
         }
@@ -2353,6 +2354,22 @@ public class MainActivity extends Activity {
     }
 
 
+    /** Ein fertig gezeichnetes Bild vom Koerper in Stellung k (mit festgeklebtem Tattoo), auf dem Hauptthread gerendert. */
+    Bitmap renderBild(final DesignView dv, String satz, int k, int ton) throws InterruptedException {
+        final Bitmap o = koerperHintergrund(koerperDatei(null, satz, k), ton);
+        if (o == null) return null;
+        final int kk = k;
+        final Bitmap[] res = new Bitmap[1];
+        final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+        runOnUiThread(() -> {
+            try { dv.armErsetzen(o); dv.uvErzwinge(kk); dv.wickelFrame(kk); res[0] = dv.rendern(); }
+            catch (Throwable t) { res[0] = null; }
+            finally { l.countDown(); }
+        });
+        l.await();
+        return res[0];
+    }
+
     /** Glattes 360-Grad-Video: 36 Zwischenbilder je Umdrehung (alle 10 Grad), Hintergrund weich ueberblendet. */
     void videoErzeugen(final DesignView dv) {
         String[] z = sp.getString("koerperInfo", "").split(";");
@@ -2363,12 +2380,35 @@ public class MainActivity extends Activity {
             byte[][] jp = new byte[N][];
             java.util.HashMap<Integer, Bitmap> cache = new java.util.HashMap<>();
             boolean ok = true;
+            final boolean dreid = dv.hatDreid();
+            Bitmap rCur = null, rNext = null;
             try {
                 Paint pt = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
                 for (int st = 0; st < N && ok; st++) {
                     final float kf = k0 + st / 6f;
                     int ka = ((int) Math.floor(kf)) % 12, kb = (ka + 1) % 12;
                     float tt = kf - (float) Math.floor(kf);
+                    if (dreid) {
+                        // Festgeklebtes Tattoo: zwei echte Bilder (je mit eigener Hautkarte) ueberblenden
+                        if (st % 6 == 0) {
+                            rCur = (rNext != null && st > 0) ? rNext : renderBild(dv, satz, ka, ton);
+                            rNext = renderBild(dv, satz, kb, ton);
+                        }
+                        if (rCur == null || rNext == null) { ok = false; break; }
+                        Bitmap r = rCur.copy(Bitmap.Config.ARGB_8888, true);
+                        if (tt > 0.02f) { Paint pa2 = new Paint(Paint.FILTER_BITMAP_FLAG); pa2.setAlpha(Math.round(tt * 255f)); new Canvas(r).drawBitmap(rNext, 0, 0, pa2); }
+                        Bitmap fr = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+                        Canvas cv = new Canvas(fr);
+                        cv.drawColor(0xFF2A2724);
+                        float sc = Math.min((float) W / r.getWidth(), (float) H / r.getHeight());
+                        float bw = r.getWidth() * sc, bh = r.getHeight() * sc;
+                        cv.drawBitmap(r, null, new android.graphics.RectF((W - bw) / 2f, (H - bh) / 2f, (W + bw) / 2f, (H + bh) / 2f), pt);
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        fr.compress(Bitmap.CompressFormat.JPEG, 92, bo);
+                        jp[st] = bo.toByteArray();
+                        fr.recycle(); r.recycle();
+                        continue;
+                    }
                     if (cache.size() > 3) cache.clear();
                     Bitmap A = cache.get(ka);
                     if (A == null) { A = koerperHintergrund(koerperDatei(null, satz, ka), ton); cache.put(ka, A); }
@@ -2404,7 +2444,7 @@ public class MainActivity extends Activity {
             } catch (Throwable t) { ok = false; }
             // Ansicht wie vorher herstellen
             final Bitmap zur = koerperHintergrund(koerperDatei(null, satz, k0), ton);
-            runOnUiThread(() -> { if (zur != null) { dv.armErsetzen(zur); dv.wickelFrame(k0); } });
+            runOnUiThread(() -> { dv.uvErzwinge(-1); if (zur != null) { dv.armErsetzen(zur); dv.wickelFrame(k0); } });
             File out = null;
             if (ok) { try { out = videoAusBildern(jp, W, H); } catch (Throwable t) { out = null; } }
             if (out == null) {
