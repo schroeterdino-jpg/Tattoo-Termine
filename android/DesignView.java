@@ -1539,19 +1539,23 @@ public class DesignView extends View {
         return new float[]{(float) Math.atan2(sn, c), s, lb, 0f};
     }
 
-    /** Flache Hautkoordinaten {rechts, unten, Umfang} relativ zur Klebestelle des Motivs. */
+    /** Flache Hautkoordinaten {rechts, unten, Umfang} relativ zur Klebestelle des Motivs.
+     *  Das Motiv wird so aufgelegt, wie man es beim Festkleben von vorn sieht (Projektion): X = R * sin(Bogen / R).
+     *  Dadurch reicht es genau so weit um den Arm, wie es vorher aussah; hinter dem Horizont ist es unsichtbar. */
     private float[] flach(float[] a, Teil t) {
-        float aa, per;
+        float aa, per, rr;
         if ((int) a[2] <= 2) {
             float dth = (float) Math.atan2(Math.sin(a[0] - t.dTh), Math.cos(a[0] - t.dTh));
-            float rr = armRadius(a[1]);
+            rr = armRadius(a[1]);
             aa = -dth * rr; per = (float) (2 * Math.PI) * rr;
         } else {
             float d = a[0] - t.dTh, P = a[3];
             if (d > P / 2) d -= P; else if (d < -P / 2) d += P;
-            aa = d; per = P;
+            aa = d; per = P; rr = P / (float) (2 * Math.PI);
         }
-        return new float[]{aa, a[1] - t.dS, per};
+        float q = aa / rr;
+        float x = Math.abs(q) >= (float) (Math.PI / 2) ? (q < 0 ? -1e6f : 1e6f) : rr * (float) Math.sin(q);
+        return new float[]{x, a[1] - t.dS, per};
     }
 
     private float sfArm() { return bildR.width() / arm.getWidth(); }
@@ -1621,6 +1625,7 @@ public class DesignView extends View {
         float[] a = uvAt(ux, uy);
         if (a == null || (int) a[2] != t.dLimb) { rlx = -1; return; }
         float[] fl = flach(a, t);
+        if (Math.abs(fl[0]) > 1e5f) { rlx = -1; return; }
         float aa = fl[0], bb = fl[1];
         float co = (float) Math.cos(t.dRot), si = (float) Math.sin(t.dRot);
         float X = aa * co + bb * si, Y = -aa * si + bb * co;
@@ -1716,7 +1721,7 @@ public class DesignView extends View {
                     sAa += w * fl[0]; sBb += w * fl[1]; sw += w;
                     mn = Math.min(mn, fl[0]); mx = Math.max(mx, fl[0]); per = Math.min(per, fl[2]);
                 }
-                if (sw < 0.45f || mx - mn > per * 0.5f) continue;
+                if (sw < 0.45f || (mx - mn > per * 0.5f || mx > 1e5f || mn < -1e5f)) continue;
                 float aa = sAa / sw, bb = sBb / sw;
                 float X = aa * co + bb * si, Y = -aa * si + bb * co;
                 float u = X / (t.dU * t.dK) + t.dw / 2f - 0.5f, v = Y / (t.dU * t.dK) + t.dh / 2f - 0.5f;
