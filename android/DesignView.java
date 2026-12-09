@@ -1462,13 +1462,13 @@ public class DesignView extends View {
     }
 
     private int uvErzwungen = -1;
-    /** Fuer Video und Collage: die Hautkarte eines bestimmten Bildes (in 15-Grad-Schritten) benutzen (-1 = wie im Editor). */
+    /** Fuer Video und Collage: die Hautkarte eines bestimmten Bildes (in 5-Grad-Schritten, 0 bis 71) benutzen (-1 = wie im Editor). */
     void uvErzwinge(int f) { uvErzwungen = f; invalidate(); }
     boolean hatDreid() { for (Teil t : teile) if (t.dreid) return true; return false; }
 
     private boolean uvPruefen() {
         if (uvLader == null) return false;
-        String satz = uvLader.satz(); int fr = uvErzwungen >= 0 ? uvErzwungen : uvLader.frame() * 2;   // in Halbschritten (15 Grad)
+        String satz = uvLader.satz(); int fr = uvErzwungen >= 0 ? uvErzwungen : uvLader.frame() * 6;   // in 5-Grad-Schritten
         if (satz.isEmpty()) { uvPix = null; uvSatz = ""; return false; }
         if (uvPix == null || !satz.equals(uvSatz) || fr != uvFrame) {
             Bitmap[] b = uvLader.laden(satz, fr);
