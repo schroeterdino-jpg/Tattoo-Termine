@@ -1282,7 +1282,7 @@ public class MainActivity extends Activity {
     /** Ganzer Koerper in 5-Grad-Schritten (f = 0 bis 71); jedes sechste Bild ist ein normales Drehbild. */
     static String koerperDateiV(String satz, int f) {
         f = ((f % 72) + 72) % 72;
-        return f % 6 == 0 ? koerperDatei(null, satz, f / 6) : "koerper_v_" + satz + "_" + f + ".webp";
+        return f % 6 == 0 ? koerperDatei(null, satz, f / 6) : "koerper_v_" + satz + "_" + f + ".png";
     }
 
     Bitmap koerperAsset(String datei, int sample) {
