@@ -926,6 +926,7 @@ public class DesignView extends View {
     }
 
     private void radiere(Teil t, float x, float y, boolean neu) {
+        if (t.dreid) { radiereDreid(t, x, y, neu); return; }
         Matrix inv = new Matrix();
         if (!t.matrix().invert(inv)) return;
         float[] q = {x, y};
@@ -1525,6 +1526,14 @@ public class DesignView extends View {
         t.dRot = (float) Math.atan2(gx * dy - gy * dx, gx * dx + gy * dy);
         t.dTh = a[0]; t.dS = a[1]; t.dLimb = (int) a[2];
         t.dU = t.sc / (EINHEIT * sf) * fk; t.dFk = fk;
+        dreidBacken(t);
+        t.dreid = true; t.dKey = "";
+        invalidate();
+        return true;
+    }
+
+    /** Rechnet die glattgerechneten Motivpixel fuer den 3D-Aufkleber neu (nach dem Festkleben oder Radieren). */
+    private void dreidBacken(Teil t) {
         int ow = t.anzeige.getWidth(), oh = t.anzeige.getHeight();
         int[] pa = new int[ow * oh]; t.anzeige.getPixels(pa, 0, ow, 0, 0, ow, oh);
         int[] pf = null;
@@ -1537,9 +1546,47 @@ public class DesignView extends View {
         t.dPix = kf > 1 ? runter(pa, ow, oh, kf, nw, nh) : pa;
         t.dFPix = pf == null ? null : (kf > 1 ? runter(pf, ow, oh, kf, nw, nh) : pf);
         t.dw = kf > 1 ? nw : ow; t.dh = kf > 1 ? nh : oh;
-        t.dreid = true; t.dKey = "";
-        invalidate();
-        return true;
+        t.dKey = "";
+    }
+
+    /** Radiert ein festgeklebtes Motiv dort, wo der Finger auf dem Koerper ist. */
+    private void radiereDreid(Teil t, float x, float y, boolean neu) {
+        if (arm == null || !uvPruefen()) return;
+        if (neu) {
+            merke();
+            t.orig = t.orig.copy(Bitmap.Config.ARGB_8888, true);
+            t.anzeige = anzeigeVon(t);
+            if (!t.anzeige.isMutable()) t.anzeige = t.anzeige.copy(Bitmap.Config.ARGB_8888, true);
+            if (t.farbe != null) t.farbe = t.farbe.copy(Bitmap.Config.ARGB_8888, true);
+            rlx = -1;
+        }
+        float sf = sfArm();
+        int ux = Math.round(((x - bildR.left) / sf - UV_PAD) / 2f - 0.5f), uy = Math.round(((y - bildR.top) / sf - UV_PAD) / 2f - 0.5f);
+        float[] a = uvAt(ux, uy);
+        if (a == null || (int) a[2] != t.dLimb) { rlx = -1; return; }
+        float dth = (float) Math.atan2(Math.sin(a[0] - t.dTh), Math.cos(a[0] - t.dTh));
+        float aa = -dth * armRadius(a[1]), bb = a[1] - t.dS;
+        float co = (float) Math.cos(t.dRot), si = (float) Math.sin(t.dRot);
+        float X = aa * co + bb * si, Y = -aa * si + bb * co;
+        float px = X / t.dU + t.anzeige.getWidth() / 2f, py = Y / t.dU + t.anzeige.getHeight() / 2f;
+        float r = Math.max(0.8f, Ui.dp(pinsel) / (t.dU * EINHEIT * sf * vz));
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
+        Canvas c1 = new Canvas(t.orig);
+        Canvas c2 = t.anzeige == t.orig ? null : new Canvas(t.anzeige);
+        Canvas c3 = t.farbe == null ? null : new Canvas(t.farbe);
+        float x0 = rlx < 0 ? px : rlx, y0 = rlx < 0 ? py : rly;
+        float dist = (float) Math.hypot(px - x0, py - y0);
+        int n = dist > r * 6 ? 1 : Math.max(1, (int) (dist / (r * 0.4f)));
+        if (dist > r * 6) { x0 = px; y0 = py; }
+        for (int i = 1; i <= n; i++) {
+            float cx = x0 + (px - x0) * i / n, cy = y0 + (py - y0) * i / n;
+            c1.drawCircle(cx, cy, r, p);
+            if (c2 != null) c2.drawCircle(cx, cy, r, p);
+            if (c3 != null) c3.drawCircle(cx, cy, r, p);
+        }
+        rlx = px; rly = py;
+        dreidBacken(t);
     }
 
     /** Loest das Motiv wieder vom Koerper (an der sichtbaren Stelle), damit man es verschieben kann. */
@@ -2058,7 +2105,7 @@ public class DesignView extends View {
     private boolean verarbeite(MotionEvent e) {
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
         if (armMarke) return markTouch(e);
-        { Teil ta = aktiv(); if (ta != null && ta.dreid && !kolorieren) return true; }
+        { Teil ta = aktiv(); if (ta != null && ta.dreid && !kolorieren && !radieren) return true; }
         if (kolorieren && !markieren) return kTouch(e);
         if (schneiden) {
             float x = e.getX(), y = e.getY();
