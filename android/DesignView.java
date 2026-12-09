@@ -1555,7 +1555,7 @@ public class DesignView extends View {
         }
         float q = aa / rr;
         float x = Math.abs(q) >= (float) (Math.PI / 2) ? (q < 0 ? -1e6f : 1e6f) : rr * (float) Math.sin(q);
-        return new float[]{x, a[1] - t.dS, per};
+        return new float[]{x, a[1] - t.dS, per, q};
     }
 
     private float sfArm() { return bildR.width() / arm.getWidth(); }
