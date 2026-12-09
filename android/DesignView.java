@@ -27,6 +27,11 @@ public class DesignView extends View {
         boolean verzerrt = false;
         boolean wickel = false;
         float th0 = 0f, wLast = -1e9f, wb = 1f;
+        // fest auf dem 3D-Koerper
+        boolean dreid = false;
+        int dLimb; float dTh, dS, dRot, dU;
+        int[] dPix, dFPix; int dw, dh;
+        Bitmap dBmp; String dKey = ""; int dX0, dY0, dW2, dH2;
 
         void gitterNeu() {
             float w = orig.getWidth(), h = orig.getHeight();
@@ -1433,6 +1438,187 @@ public class DesignView extends View {
         }
     }
 
+
+    // ================================================================== 3D: Tattoo fest auf dem Koerpermodell
+    interface UvLader { String satz(); int frame(); Bitmap[] laden(String satz, int frame); }
+    UvLader uvLader;
+    private int[] uvPix, labPix; private int uvW, uvH; private String uvSatz = ""; private int uvFrame = -1;
+    private final int[] uvBox = new int[8];   // je Arm: minx, miny, maxx, maxy
+    private static final int UV_PAD = 36;
+    private static final float S_MIN = -0.05f, S_MAX = 0.80f, EINHEIT = 1800f / 2.1f;
+    private static final float[] R_TAB = {0.040f, 0.045f, 0.056f, 0.054f, 0.0494f, 0.0475f, 0.0426f, 0.0386f, 0.0365f, 0.0326f, 0.033f, 0.040f};
+
+    private static float armRadius(float s) {
+        float x = Math.max(0f, Math.min(R_TAB.length - 1.001f, s / 0.05f));
+        int i = (int) x; float f = x - i;
+        return R_TAB[i] * (1f - f) + R_TAB[i + 1] * f;
+    }
+
+    private boolean uvPruefen() {
+        if (uvLader == null) return false;
+        String satz = uvLader.satz(); int fr = uvLader.frame();
+        if (satz.isEmpty()) { uvPix = null; uvSatz = ""; return false; }
+        if (uvPix == null || !satz.equals(uvSatz) || fr != uvFrame) {
+            Bitmap[] b = uvLader.laden(satz, fr);
+            if (b == null || b[0] == null || b[1] == null) { uvPix = null; return false; }
+            uvW = b[0].getWidth(); uvH = b[0].getHeight();
+            uvPix = new int[uvW * uvH]; labPix = new int[uvW * uvH];
+            b[0].getPixels(uvPix, 0, uvW, 0, 0, uvW, uvH);
+            b[1].getPixels(labPix, 0, uvW, 0, 0, uvW, uvH);
+            for (int l = 0; l < 2; l++) { uvBox[l * 4] = uvW; uvBox[l * 4 + 1] = uvH; uvBox[l * 4 + 2] = -1; uvBox[l * 4 + 3] = -1; }
+            for (int y = 0; y < uvH; y++) for (int x = 0; x < uvW; x++) {
+                int lb = ((labPix[y * uvW + x] & 255) + 50) / 100;
+                if (lb < 1 || lb > 2) continue;
+                int o = (lb - 1) * 4;
+                if (x < uvBox[o]) uvBox[o] = x; if (y < uvBox[o + 1]) uvBox[o + 1] = y;
+                if (x > uvBox[o + 2]) uvBox[o + 2] = x; if (y > uvBox[o + 3]) uvBox[o + 3] = y;
+            }
+            uvSatz = satz; uvFrame = fr;
+            for (Teil t : teile) t.dKey = "";
+        }
+        return true;
+    }
+
+    /** {theta, s, arm} an dieser Stelle der Hautkarte, sonst null. */
+    private float[] uvAt(int ux, int uy) {
+        if (ux < 0 || uy < 0 || ux >= uvW || uy >= uvH) return null;
+        int i = uy * uvW + ux;
+        int lb = ((labPix[i] & 255) + 50) / 100;
+        if (lb < 1 || lb > 2) return null;
+        int p = uvPix[i];
+        float c = (((p >> 16) & 255) - 127.5f) / 107f, sn = (((p >> 8) & 255) - 127.5f) / 107f;
+        float s = S_MIN + ((p & 255) - 20f) / 215f * (S_MAX - S_MIN);
+        return new float[]{(float) Math.atan2(sn, c), s, lb};
+    }
+
+    private float sfArm() { return bildR.width() / arm.getWidth(); }
+    private float ux2x(float ux) { return bildR.left + (2f * ux + UV_PAD + 1f) * sfArm(); }
+    private float uy2y(float uy) { return bildR.top + (2f * uy + UV_PAD + 1f) * sfArm(); }
+
+    boolean istDreid() { Teil t = aktiv(); return t != null && t.dreid; }
+
+    /** Klebt das gewaehlte Motiv an der aktuellen Stelle fest auf den Arm. */
+    boolean aufKoerper() {
+        Teil t = aktiv();
+        if (t == null || arm == null || bildR.width() < 1f || armWinkel != 0f) return false;
+        if (!uvPruefen()) return false;
+        float sf = sfArm();
+        int ux = Math.round(((t.cx - bildR.left) / sf - UV_PAD) / 2f - 0.5f), uy = Math.round(((t.cy - bildR.top) / sf - UV_PAD) / 2f - 0.5f);
+        float[] a = uvAt(ux, uy);
+        if (a == null) return false;
+        float[] sx0 = uvAt(ux - 4, uy), sx1 = uvAt(ux + 4, uy), sy0 = uvAt(ux, uy - 4), sy1 = uvAt(ux, uy + 4);
+        float gx = (sx1 != null && sx0 != null) ? sx1[1] - sx0[1] : 0f, gy = (sy1 != null && sy0 != null) ? sy1[1] - sy0[1] : 0f;
+        float gl = (float) Math.hypot(gx, gy);
+        if (gl < 1e-6f) { gx = 0f; gy = 1f; gl = 1f; }
+        gx /= gl; gy /= gl;
+        double rr = Math.toRadians(t.rot);
+        float dx = (float) -Math.sin(rr), dy = (float) Math.cos(rr);
+        t.dRot = (float) Math.atan2(gx * dy - gy * dx, gx * dx + gy * dy);
+        t.dTh = a[0]; t.dS = a[1]; t.dLimb = (int) a[2];
+        t.dU = t.sc / (EINHEIT * sf);
+        t.dw = t.anzeige.getWidth(); t.dh = t.anzeige.getHeight();
+        t.dPix = new int[t.dw * t.dh]; t.anzeige.getPixels(t.dPix, 0, t.dw, 0, 0, t.dw, t.dh);
+        if (t.farbe != null && t.farbe.getWidth() == t.dw && t.farbe.getHeight() == t.dh) { t.dFPix = new int[t.dw * t.dh]; t.farbe.getPixels(t.dFPix, 0, t.dw, 0, 0, t.dw, t.dh); } else t.dFPix = null;
+        t.dreid = true; t.dKey = "";
+        invalidate();
+        return true;
+    }
+
+    /** Loest das Motiv wieder vom Koerper (an der sichtbaren Stelle), damit man es verschieben kann. */
+    boolean dreidLoesen() {
+        Teil t = aktiv();
+        if (t == null || !t.dreid) return false;
+        if (!uvPruefen()) return false;
+        int o = (t.dLimb - 1) * 4;
+        float best = 1e9f; int bx = -1, by = -1;
+        for (int y = Math.max(0, uvBox[o + 1]); y <= uvBox[o + 3]; y += 2) for (int x = Math.max(0, uvBox[o]); x <= uvBox[o + 2]; x += 2) {
+            float[] a = uvAt(x, y);
+            if (a == null || (int) a[2] != t.dLimb) continue;
+            float dth = (float) Math.atan2(Math.sin(a[0] - t.dTh), Math.cos(a[0] - t.dTh));
+            float d = dth * armRadius(a[1]); d = d * d + (a[1] - t.dS) * (a[1] - t.dS);
+            if (d < best) { best = d; bx = x; by = y; }
+        }
+        if (bx < 0 || best > 0.0009f) return false;
+        float[] sx0 = uvAt(bx - 4, by), sx1 = uvAt(bx + 4, by), sy0 = uvAt(bx, by - 4), sy1 = uvAt(bx, by + 4);
+        float gx = (sx1 != null && sx0 != null) ? sx1[1] - sx0[1] : 0f, gy = (sy1 != null && sy0 != null) ? sy1[1] - sy0[1] : 0f;
+        float gl = (float) Math.hypot(gx, gy);
+        if (gl < 1e-6f) { gx = 0f; gy = 1f; gl = 1f; }
+        gx /= gl; gy /= gl;
+        double ph = t.dRot;
+        float vx = (float) (gx * Math.cos(ph) - gy * Math.sin(ph)), vy = (float) (gx * Math.sin(ph) + gy * Math.cos(ph));
+        t.rot = (float) Math.toDegrees(Math.atan2(-vx, vy));
+        t.cx = ux2x(bx); t.cy = uy2y(by);
+        t.sc = t.dU * EINHEIT * sfArm();
+        t.dreid = false; t.dPix = null; t.dFPix = null; t.dBmp = null;
+        invalidate();
+        return true;
+    }
+
+    private void dreidZeichnen(Canvas c, Teil t) {
+        if (arm == null || !uvPruefen() || t.dPix == null) return;
+        float sf = sfArm();
+        String key = uvSatz + uvFrame + "|" + t.dLimb + "|" + t.dTh + "|" + t.dS + "|" + t.dRot + "|" + t.dU;
+        if (t.dBmp == null || !key.equals(t.dKey)) {
+            int o = (t.dLimb - 1) * 4;
+            int x0 = uvBox[o], y0 = uvBox[o + 1], x1 = uvBox[o + 2], y1 = uvBox[o + 3];
+            if (x1 < x0 || y1 < y0) return;
+            int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+            int[] out = new int[bw * bh];
+            float co = (float) Math.cos(t.dRot), si = (float) Math.sin(t.dRot);
+            int aw = arm.getWidth(), ah = arm.getHeight();
+            for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
+                float[] a = uvAt(x, y);
+                if (a == null || (int) a[2] != t.dLimb) continue;
+                float dth = (float) Math.atan2(Math.sin(a[0] - t.dTh), Math.cos(a[0] - t.dTh));
+                float aa = -dth * armRadius(a[1]), bb = a[1] - t.dS;
+                float X = aa * co + bb * si, Y = -aa * si + bb * co;
+                float u = X / t.dU + t.dw / 2f - 0.5f, v = Y / t.dU + t.dh / 2f - 0.5f;
+                if (u < 0 || v < 0 || u >= t.dw - 1 || v >= t.dh - 1) continue;
+                int iu = (int) u, iv = (int) v; float fu = u - iu, fv = v - iv;
+                int col = misch(t.dPix, t.dw, iu, iv, fu, fv);
+                if (t.dFPix != null) {
+                    int cf = misch(t.dFPix, t.dw, iu, iv, fu, fv);
+                    col = ueber(col, cf);
+                }
+                int al = col >>> 24;
+                if (al == 0) continue;
+                int ax = Math.min(aw - 1, 2 * x + UV_PAD + 1), ay = Math.min(ah - 1, 2 * y + UV_PAD + 1);
+                int bp0 = arm.getPixel(ax, ay);
+                float lum = (0.3f * ((bp0 >> 16) & 255) + 0.59f * ((bp0 >> 8) & 255) + 0.11f * (bp0 & 255)) / 200f;
+                float f = Math.max(0.35f, Math.min(1.1f, lum));
+                int r = Math.min(255, Math.round(((col >> 16) & 255) * f)), g = Math.min(255, Math.round(((col >> 8) & 255) * f)), b = Math.min(255, Math.round((col & 255) * f));
+                out[(y - y0) * bw + (x - x0)] = (al << 24) | (r << 16) | (g << 8) | b;
+            }
+            if (t.dBmp == null || t.dBmp.getWidth() != bw || t.dBmp.getHeight() != bh) t.dBmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+            t.dBmp.setPixels(out, 0, bw, 0, 0, bw, bh);
+            t.dX0 = x0; t.dY0 = y0; t.dW2 = bw; t.dH2 = bh; t.dKey = key;
+        }
+        RectF d = new RectF(ux2x(t.dX0) - sf, uy2y(t.dY0) - sf, ux2x(t.dX0 + t.dW2) - sf, uy2y(t.dY0 + t.dH2) - sf);
+        c.drawBitmap(t.dBmp, null, d, bp);
+    }
+
+    /** Bilinear gemischter Farbwert (nicht vormultipliziert genug fuer Rand, reicht hier). */
+    private static int misch(int[] p, int w, int x, int y, float fx, float fy) {
+        int c00 = p[y * w + x], c10 = p[y * w + x + 1], c01 = p[(y + 1) * w + x], c11 = p[(y + 1) * w + x + 1];
+        int out = 0;
+        for (int sh = 0; sh <= 24; sh += 8) {
+            float v = (((c00 >>> sh) & 255) * (1 - fx) + ((c10 >>> sh) & 255) * fx) * (1 - fy) + (((c01 >>> sh) & 255) * (1 - fx) + ((c11 >>> sh) & 255) * fx) * fy;
+            out |= (Math.min(255, Math.round(v)) & 255) << sh;
+        }
+        return out;
+    }
+
+    /** Farbe o ueber u (einfaches Aufeinanderlegen). */
+    private static int ueber(int u, int o) {
+        int ao = o >>> 24;
+        if (ao == 0) return u;
+        int au = u >>> 24;
+        float fo = ao / 255f, fu = au / 255f * (1f - fo), sum = fo + fu;
+        if (sum <= 0f) return 0;
+        int r = Math.round((((o >> 16) & 255) * fo + ((u >> 16) & 255) * fu) / sum), g = Math.round((((o >> 8) & 255) * fo + ((u >> 8) & 255) * fu) / sum), b = Math.round(((o & 255) * fo + (u & 255) * fu) / sum);
+        return (Math.round(sum * 255f) << 24) | (r << 16) | (g << 8) | b;
+    }
+
     private void zeichne(Canvas c, boolean griffe) {
         c.save();
         c.clipRect(bildR);
@@ -1445,6 +1631,7 @@ public class DesignView extends View {
             if (hell && ((pass == 0) == (i == sel))) continue;
             bp.setAlpha(hell ? (i == sel ? 255 : 70) : deckkraft);
             Teil t = teile.get(i);
+            if (t.dreid) { dreidZeichnen(c, t); continue; }
             boolean wk = t.wickel && wickelBereit();
             if (wk) { wickelSync(t); wickelZeichnen(c, t); }
             c.save();
@@ -1823,6 +2010,7 @@ public class DesignView extends View {
     private boolean verarbeite(MotionEvent e) {
         if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
         if (armMarke) return markTouch(e);
+        { Teil ta = aktiv(); if (ta != null && ta.dreid && !kolorieren) return true; }
         if (kolorieren && !markieren) return kTouch(e);
         if (schneiden) {
             float x = e.getX(), y = e.getY();

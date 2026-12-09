@@ -2062,8 +2062,29 @@ public class MainActivity extends Activity {
             final TextView k360 = knopf(this, "360° Ansicht", PN, LN, EM2, 12);
             k360.setOnClickListener(v -> koerperDrehenDialog(dv));
             hgd.setOnClickListener(v -> hintergrundDrehenDialog(dv));
-            TextView[] ak = {k360, wick, kdn, tinte, kol, schrift, spieg, symm, umk, hgd, alsV, tl, zh};
-            String[] akn = {"360° Ansicht", "Umwickeln", "Für Kunden teilen", "Schwarze Tinte", "Kolorieren", "Schriftzug", "Spiegeln", "Symmetrie", "Hell/Dunkel", "Bild drehen", "Als Vorlage", "Teil löschen", "Zurückholen"};
+            final TextView k3d = knopf(this, "Auf Körper legen", PN, LN, EM2, 12);
+            k3d.setOnClickListener(v -> {
+                if (dv.istDreid()) {
+                    if (dv.dreidLoesen()) toast("Gelöst – du kannst das Tattoo wieder verschieben");
+                    else toast("Dreh den Körper so, dass die Stelle zu sehen ist");
+                } else if (dv.aufKoerper()) toast("Festgeklebt – jetzt kannst du den Körper drehen („360° Ansicht“)");
+                else toast("Erst „Ganzer Körper“ wählen und das Tattoo auf einen Arm legen");
+            });
+            dv.uvLader = new DesignView.UvLader() {
+                public String satz() {
+                    String[] z = sp.getString("koerperInfo", "").split(";");
+                    return (z.length >= 3 && (z[0].equals("ganz") || z[0].equals("ganz2"))) ? z[0] : "";
+                }
+                public int frame() {
+                    String[] z = sp.getString("koerperInfo", "").split(";");
+                    try { return ((Integer.parseInt(z[1]) % 12) + 12) % 12; } catch (Throwable t) { return 0; }
+                }
+                public Bitmap[] laden(String satz, int fr) {
+                    return new Bitmap[]{koerperAsset("koerper_uv_" + satz + "_" + fr + ".png", 1), koerperAsset("koerper_lab_" + satz + "_" + fr + ".png", 1)};
+                }
+            };
+            TextView[] ak = {k3d, k360, wick, kdn, tinte, kol, schrift, spieg, symm, umk, hgd, alsV, tl, zh};
+            String[] akn = {"Auf Körper legen (3D)", "360° Ansicht", "Umwickeln", "Für Kunden teilen", "Schwarze Tinte", "Kolorieren", "Schriftzug", "Spiegeln", "Symmetrie", "Hell/Dunkel", "Bild drehen", "Als Vorlage", "Teil löschen", "Zurückholen"};
             LinearLayout[] zl = {new LinearLayout(this), new LinearLayout(this), new LinearLayout(this)};
             for (int i = 0; i < ak.length; i++) {
                 ak[i].setText(akn[i].toUpperCase());
