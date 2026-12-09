@@ -1109,7 +1109,7 @@ public class DesignView extends View {
             case MotionEvent.ACTION_DOWN: mDx = e.getX(); mDy = e.getY(); mDown = true; break;
             case MotionEvent.ACTION_UP:
                 if (mDown && Math.hypot(e.getX() - mDx, e.getY() - mDy) < Ui.dp(24)) {
-                    armPunkte.add(new float[]{(e.getX() - vx) / vz, (e.getY() - vy) / vz});
+                    armPunkte.add(new float[]{e.getX(), e.getY()});
                     if (armPunkte.size() >= 4) {
                         armMarke = false;
                         Runnable r = armFertig;
