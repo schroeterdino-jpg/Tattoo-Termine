@@ -1711,14 +1711,14 @@ public class DesignView extends View {
                 float fx = x0 + (i + 0.5f) / DECAL_SS - 0.5f, fy = y0 + (j + 0.5f) / DECAL_SS - 0.5f;
                 int ix = (int) Math.floor(fx), iy = (int) Math.floor(fy);
                 float wx = fx - ix, wy = fy - iy;
-                float sAa = 0, sBb = 0, sw = 0, mn = 1e9f, mx = -1e9f, per = 1e9f;
+                float sAa = 0, sBb = 0, sQ = 0, sw = 0, mn = 1e9f, mx = -1e9f, per = 1e9f;
                 for (int q = 0; q < 4; q++) {
                     int qx = ix + (q & 1), qy = iy + (q >> 1);
                     float[] a = uvAt(qx, qy);
                     if (a == null || (int) a[2] != t.dLimb) continue;
                     float[] fl = flach(a, t);
                     float w = ((q & 1) == 1 ? wx : 1 - wx) * ((q >> 1) == 1 ? wy : 1 - wy);
-                    sAa += w * fl[0]; sBb += w * fl[1]; sw += w;
+                    sAa += w * fl[0]; sBb += w * fl[1]; sw += w; sQ += w * (Math.abs(fl[0]) > 1e5f ? (fl[0] < 0 ? -1.57f : 1.57f) : fl[3]);
                     mn = Math.min(mn, fl[0]); mx = Math.max(mx, fl[0]); per = Math.min(per, fl[2]);
                 }
                 if (sw < 0.45f || (mx - mn > per * 0.5f || mx > 1e5f || mn < -1e5f)) continue;
@@ -1734,11 +1734,16 @@ public class DesignView extends View {
                 }
                 int al = col >>> 24;
                 if (al == 0) continue;
+                // Zum Rand (Horizont) hin weich ausblenden
+                float gr = (float) Math.cos(Math.min(1.5f, Math.abs(sQ / sw)));
+                float sm = Math.max(0f, Math.min(1f, gr / 0.5f));
+                sm = sm * sm * (3f - 2f * sm);
+                al = Math.round(al * sm);
+                if (al == 0) continue;
                 int ax = Math.max(0, Math.min(aw - 1, Math.round(2 * fx + UV_PAD + 1))), ay = Math.max(0, Math.min(ah - 1, Math.round(2 * fy + UV_PAD + 1)));
                 int bp0 = arm.getPixel(ax, ay);
-                float lum = (0.3f * ((bp0 >> 16) & 255) + 0.59f * ((bp0 >> 8) & 255) + 0.11f * (bp0 & 255)) / 200f;
-                float f = Math.max(0.35f, Math.min(1.1f, lum));
-                int r = Math.min(255, Math.round(((col >> 16) & 255) * f)), g = Math.min(255, Math.round(((col >> 8) & 255) * f)), b = Math.min(255, Math.round((col & 255) * f));
+                // Tinte auf Haut: Farbe mit Hautton multiplizieren (Weiss zeigt die Haut)
+                int r = ((col >> 16) & 255) * ((bp0 >> 16) & 255) / 255, g = ((col >> 8) & 255) * ((bp0 >> 8) & 255) / 255, b = (col & 255) * (bp0 & 255) / 255;
                 out[j * ow2 + i] = (al << 24) | (r << 16) | (g << 8) | b;
             }
             if (t.dBmp == null || t.dBmp.getWidth() != ow2 || t.dBmp.getHeight() != oh2) t.dBmp = Bitmap.createBitmap(ow2, oh2, Bitmap.Config.ARGB_8888);
