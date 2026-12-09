@@ -1445,6 +1445,7 @@ public class DesignView extends View {
     private int[] uvPix, labPix; private int uvW, uvH; private String uvSatz = ""; private int uvFrame = -1;
     private final int[] uvBox = new int[8];   // je Arm: minx, miny, maxx, maxy
     private static final int UV_PAD = 36;
+    private static final int DECAL_SS = 4;   // Decal-Pixel je Hautkarten-Pixel und Richtung
     private static final float S_MIN = -0.05f, S_MAX = 0.80f, EINHEIT = 1800f / 2.1f;
     private static final float[] R_TAB = {0.040f, 0.045f, 0.056f, 0.054f, 0.0494f, 0.0475f, 0.0426f, 0.0386f, 0.0365f, 0.0326f, 0.033f, 0.040f};
 
@@ -1521,7 +1522,7 @@ public class DesignView extends View {
         int[] pf = null;
         if (t.farbe != null && t.farbe.getWidth() == ow && t.farbe.getHeight() == oh) { pf = new int[ow * oh]; t.farbe.getPixels(pf, 0, ow, 0, 0, ow, oh); }
         // Das Motiv ist viel feiner als die Hautkarte: vorher glattrechnen, sonst flimmert es
-        float pixE = 1f / EINHEIT;
+        float pixE = 2f / (EINHEIT * DECAL_SS);
         int kf = Math.max(1, Math.round(pixE / t.dU));
         t.dK = kf;
         int nw = Math.max(2, ow / kf), nh = Math.max(2, oh / kf);
@@ -1572,12 +1573,12 @@ public class DesignView extends View {
             int x0 = uvBox[o], y0 = uvBox[o + 1], x1 = uvBox[o + 2], y1 = uvBox[o + 3];
             if (x1 < x0 || y1 < y0) return;
             int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
-            int ow2 = bw * 2, oh2 = bh * 2;   // volle Aufloesung des Koerperbildes
+            int ow2 = bw * DECAL_SS, oh2 = bh * DECAL_SS;   // volle Aufloesung des Koerperbildes
             int[] out = new int[ow2 * oh2];
             float co = (float) Math.cos(t.dRot), si = (float) Math.sin(t.dRot);
             int aw = arm.getWidth(), ah = arm.getHeight();
             for (int j = 0; j < oh2; j++) for (int i = 0; i < ow2; i++) {
-                float fx = x0 + (i - 0.5f) / 2f, fy = y0 + (j - 0.5f) / 2f;
+                float fx = x0 + (i + 0.5f) / DECAL_SS - 0.5f, fy = y0 + (j + 0.5f) / DECAL_SS - 0.5f;
                 int ix = (int) Math.floor(fx), iy = (int) Math.floor(fy);
                 float wx = fx - ix, wy = fy - iy;
                 float sc = 0, ss = 0, sS = 0, sw = 0;
