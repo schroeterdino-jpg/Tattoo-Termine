@@ -1461,9 +1461,14 @@ public class DesignView extends View {
         return R_TAB[i] * (1f - f) + R_TAB[i + 1] * f;
     }
 
+    private int uvErzwungen = -1;
+    /** Fuer Video und Collage: die Hautkarte eines bestimmten Bildes benutzen (-1 = wie im Editor). */
+    void uvErzwinge(int f) { uvErzwungen = f; invalidate(); }
+    boolean hatDreid() { for (Teil t : teile) if (t.dreid) return true; return false; }
+
     private boolean uvPruefen() {
         if (uvLader == null) return false;
-        String satz = uvLader.satz(); int fr = uvLader.frame();
+        String satz = uvLader.satz(); int fr = uvErzwungen >= 0 ? uvErzwungen : uvLader.frame();
         if (satz.isEmpty()) { uvPix = null; uvSatz = ""; return false; }
         if (uvPix == null || !satz.equals(uvSatz) || fr != uvFrame) {
             Bitmap[] b = uvLader.laden(satz, fr);
