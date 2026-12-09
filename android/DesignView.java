@@ -1449,7 +1449,8 @@ public class DesignView extends View {
     interface UvLader { String satz(); int frame(); Bitmap[] laden(String satz, int frame); }
     UvLader uvLader;
     private int[] uvPix, labPix; private int uvW, uvH; private String uvSatz = ""; private int uvFrame = -1;
-    private final int[] uvBox = new int[8];   // je Arm: minx, miny, maxx, maxy
+    private final int[] uvBox = new int[24];   // je Teil (Arme, Rumpf, Beine, Kopf): minx, miny, maxx, maxy
+    private float[] pU, pB, pP;                // Rumpf, Beine, Kopf: Bogenlaenge, Hoehe (nach unten), Umfang
     private static final int UV_PAD = 36;
     private static final int DECAL_SS = 4;   // Decal-Pixel je Hautkarten-Pixel und Richtung
     private static final float S_MIN = -0.05f, S_MAX = 0.80f, EINHEIT = 1800f / 2.1f;
@@ -1477,13 +1478,40 @@ public class DesignView extends View {
             uvPix = new int[uvW * uvH]; labPix = new int[uvW * uvH];
             b[0].getPixels(uvPix, 0, uvW, 0, 0, uvW, uvH);
             b[1].getPixels(labPix, 0, uvW, 0, 0, uvW, uvH);
-            for (int l = 0; l < 2; l++) { uvBox[l * 4] = uvW; uvBox[l * 4 + 1] = uvH; uvBox[l * 4 + 2] = -1; uvBox[l * 4 + 3] = -1; }
+            for (int l = 0; l < 6; l++) { uvBox[l * 4] = uvW; uvBox[l * 4 + 1] = uvH; uvBox[l * 4 + 2] = -1; uvBox[l * 4 + 3] = -1; }
+            if (pU == null || pU.length != uvW * uvH) { pU = new float[uvW * uvH]; pB = new float[uvW * uvH]; pP = new float[uvW * uvH]; }
+            final double yaw = Math.toRadians(5.0 * fr), cy = Math.cos(yaw), sy = Math.sin(yaw);
+            final float pxm = 2.1f / uvH;
             for (int y = 0; y < uvH; y++) for (int x = 0; x < uvW; x++) {
-                int lb = ((labPix[y * uvW + x] & 255) + 50) / 100;
-                if (lb < 1 || lb > 2) continue;
+                int lb = limbVon(labPix[y * uvW + x] & 255);
+                if (lb < 1) continue;
                 int o = (lb - 1) * 4;
                 if (x < uvBox[o]) uvBox[o] = x; if (y < uvBox[o + 1]) uvBox[o + 1] = y;
                 if (x > uvBox[o + 2]) uvBox[o + 2] = x; if (y > uvBox[o + 3]) uvBox[o + 3] = y;
+                if (lb >= 3) {
+                    int i = y * uvW + x;
+                    float yy = (uvH / 2f - (y + 0.5f)) * pxm, xs = ((x + 0.5f) - uvW / 2f) * pxm;
+                    int pi = lb - 3;
+                    float rf = Math.max(0f, Math.min(KoerperTab.XC[pi].length - 1.001f, (yy - KoerperTab.Y0[pi]) / KoerperTab.STEP));
+                    int r0 = (int) rf; float rw = rf - r0;
+                    float xc = KoerperTab.XC[pi][r0] * (1 - rw) + KoerperTab.XC[pi][r0 + 1] * rw, zc = KoerperTab.ZC[pi][r0] * (1 - rw) + KoerperTab.ZC[pi][r0 + 1] * rw;
+                    float ea = KoerperTab.A[pi][r0] * (1 - rw) + KoerperTab.A[pi][r0 + 1] * rw, eb = KoerperTab.B[pi][r0] * (1 - rw) + KoerperTab.B[pi][r0 + 1] * rw;
+                    double rhs = xs - xc * cy - zc * sy, R = Math.hypot(ea * cy, eb * sy), dl = Math.atan2(eb * sy, ea * cy);
+                    double s1 = Math.asin(Math.max(-1.0, Math.min(1.0, rhs / R)));
+                    double t1 = s1 - dl, t2 = Math.PI - s1 - dl;
+                    double z1 = -(xc + ea * Math.sin(t1)) * sy + (zc + eb * Math.cos(t1)) * cy, z2 = -(xc + ea * Math.sin(t2)) * sy + (zc + eb * Math.cos(t2)) * cy;
+                    double tt = z1 >= z2 ? t1 : t2;
+                    tt = Math.atan2(Math.sin(tt), Math.cos(tt));
+                    double at = Math.abs(tt); int n = 12; double h = at / n, sum = 0;
+                    for (int k = 0; k <= n; k++) {
+                        double ta = k * h, f = Math.sqrt(ea * ea * Math.cos(ta) * Math.cos(ta) + eb * eb * Math.sin(ta) * Math.sin(ta));
+                        sum += (k == 0 || k == n) ? f : (k % 2 == 1 ? 4 * f : 2 * f);
+                    }
+                    double u = sum * h / 3.0;
+                    pU[i] = (float) (tt < 0 ? -u : u); pB[i] = -yy;
+                    double hh = Math.pow((ea - eb) / (ea + eb), 2);
+                    pP[i] = (float) (Math.PI * (ea + eb) * (1 + 3 * hh / (10 + Math.sqrt(4 - 3 * hh))));
+                }
             }
             uvSatz = satz; uvFrame = fr;
             for (Teil t : teile) t.dKey = "";
@@ -1491,16 +1519,39 @@ public class DesignView extends View {
         return true;
     }
 
-    /** {theta, s, arm} an dieser Stelle der Hautkarte, sonst null. */
+    /** Teil-Nummer aus dem Wert der Teilekarte: 1 und 2 = Arme (100, 200), 3 bis 6 = Rumpf, Beine, Kopf (30 bis 60). */
+    private static int limbVon(int v) {
+        if (v >= 90) { int l = (v + 50) / 100; return l <= 2 ? l : 0; }
+        if (v >= 25) { int l = (v + 5) / 10; return l >= 3 && l <= 6 ? l : 0; }
+        return 0;
+    }
+
+    /** {Winkel oder Bogenlaenge, s oder Hoehe, Teil, Umfang} an dieser Stelle der Hautkarte, sonst null. */
     private float[] uvAt(int ux, int uy) {
         if (ux < 0 || uy < 0 || ux >= uvW || uy >= uvH) return null;
         int i = uy * uvW + ux;
-        int lb = ((labPix[i] & 255) + 50) / 100;
-        if (lb < 1 || lb > 2) return null;
+        int lb = limbVon(labPix[i] & 255);
+        if (lb < 1) return null;
+        if (lb >= 3) return new float[]{pU[i], pB[i], lb, pP[i]};
         int p = uvPix[i];
         float c = (((p >> 16) & 255) - 127.5f) / 107f, sn = (((p >> 8) & 255) - 127.5f) / 107f;
         float s = S_MIN + ((p & 255) - 20f) / 215f * (S_MAX - S_MIN);
-        return new float[]{(float) Math.atan2(sn, c), s, lb};
+        return new float[]{(float) Math.atan2(sn, c), s, lb, 0f};
+    }
+
+    /** Flache Hautkoordinaten {rechts, unten, Umfang} relativ zur Klebestelle des Motivs. */
+    private float[] flach(float[] a, Teil t) {
+        float aa, per;
+        if ((int) a[2] <= 2) {
+            float dth = (float) Math.atan2(Math.sin(a[0] - t.dTh), Math.cos(a[0] - t.dTh));
+            float rr = armRadius(a[1]);
+            aa = -dth * rr; per = (float) (2 * Math.PI) * rr;
+        } else {
+            float d = a[0] - t.dTh, P = a[3];
+            if (d > P / 2) d -= P; else if (d < -P / 2) d += P;
+            aa = d; per = P;
+        }
+        return new float[]{aa, a[1] - t.dS, per};
     }
 
     private float sfArm() { return bildR.width() / arm.getWidth(); }
@@ -1569,8 +1620,8 @@ public class DesignView extends View {
         int ux = Math.round(((x - bildR.left) / sf - UV_PAD) / 2f - 0.5f), uy = Math.round(((y - bildR.top) / sf - UV_PAD) / 2f - 0.5f);
         float[] a = uvAt(ux, uy);
         if (a == null || (int) a[2] != t.dLimb) { rlx = -1; return; }
-        float dth = (float) Math.atan2(Math.sin(a[0] - t.dTh), Math.cos(a[0] - t.dTh));
-        float aa = -dth * armRadius(a[1]), bb = a[1] - t.dS;
+        float[] fl = flach(a, t);
+        float aa = fl[0], bb = fl[1];
         float co = (float) Math.cos(t.dRot), si = (float) Math.sin(t.dRot);
         float X = aa * co + bb * si, Y = -aa * si + bb * co;
         float px = X / t.dU + t.anzeige.getWidth() / 2f, py = Y / t.dU + t.anzeige.getHeight() / 2f;
@@ -1604,8 +1655,8 @@ public class DesignView extends View {
         for (int y = Math.max(0, uvBox[o + 1]); y <= uvBox[o + 3]; y += 2) for (int x = Math.max(0, uvBox[o]); x <= uvBox[o + 2]; x += 2) {
             float[] a = uvAt(x, y);
             if (a == null || (int) a[2] != t.dLimb) continue;
-            float dth = (float) Math.atan2(Math.sin(a[0] - t.dTh), Math.cos(a[0] - t.dTh));
-            float d = dth * armRadius(a[1]); d = d * d + (a[1] - t.dS) * (a[1] - t.dS);
+            float[] fl = flach(a, t);
+            float d = fl[0] * fl[0] + fl[1] * fl[1];
             if (d < best) { best = d; bx = x; by = y; }
         }
         if (bx < 0 || best > 0.0009f) return false;
@@ -1631,29 +1682,42 @@ public class DesignView extends View {
         String key = uvSatz + uvFrame + "|" + t.dLimb + "|" + t.dTh + "|" + t.dS + "|" + t.dRot + "|" + t.dU + "|" + t.dK;
         if (t.dBmp == null || !key.equals(t.dKey)) {
             int o = (t.dLimb - 1) * 4;
-            int x0 = uvBox[o], y0 = uvBox[o + 1], x1 = uvBox[o + 2], y1 = uvBox[o + 3];
-            if (x1 < x0 || y1 < y0) return;
+            int bx0 = uvBox[o], by0 = uvBox[o + 1], bx1 = uvBox[o + 2], by1 = uvBox[o + 3];
+            if (bx1 < bx0 || by1 < by0) return;
+            float co = (float) Math.cos(t.dRot), si = (float) Math.sin(t.dRot);
+            // Nur der Bereich, den das Motiv wirklich bedeckt
+            int x0 = bx1 + 1, y0 = by1 + 1, x1 = bx0 - 1, y1 = by0 - 1;
+            float mg = 3f * t.dK;
+            for (int yy = by0; yy <= by1; yy++) for (int xx = bx0; xx <= bx1; xx++) {
+                float[] a = uvAt(xx, yy);
+                if (a == null || (int) a[2] != t.dLimb) continue;
+                float[] fl = flach(a, t);
+                float uu = (fl[0] * co + fl[1] * si) / (t.dU * t.dK) + t.dw / 2f, vv = (-fl[0] * si + fl[1] * co) / (t.dU * t.dK) + t.dh / 2f;
+                if (uu < -mg || vv < -mg || uu > t.dw + mg || vv > t.dh + mg) continue;
+                if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy;
+            }
+            if (x1 < x0 || y1 < y0) { t.dBmp = null; t.dKey = key; t.dW2 = 0; return; }
+            x0 = Math.max(bx0, x0 - 1); y0 = Math.max(by0, y0 - 1); x1 = Math.min(bx1, x1 + 1); y1 = Math.min(by1, y1 + 1);
             int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
             int ow2 = bw * DECAL_SS, oh2 = bh * DECAL_SS;   // volle Aufloesung des Koerperbildes
             int[] out = new int[ow2 * oh2];
-            float co = (float) Math.cos(t.dRot), si = (float) Math.sin(t.dRot);
             int aw = arm.getWidth(), ah = arm.getHeight();
             for (int j = 0; j < oh2; j++) for (int i = 0; i < ow2; i++) {
                 float fx = x0 + (i + 0.5f) / DECAL_SS - 0.5f, fy = y0 + (j + 0.5f) / DECAL_SS - 0.5f;
                 int ix = (int) Math.floor(fx), iy = (int) Math.floor(fy);
                 float wx = fx - ix, wy = fy - iy;
-                float sc = 0, ss = 0, sS = 0, sw = 0;
+                float sAa = 0, sBb = 0, sw = 0, mn = 1e9f, mx = -1e9f, per = 1e9f;
                 for (int q = 0; q < 4; q++) {
                     int qx = ix + (q & 1), qy = iy + (q >> 1);
                     float[] a = uvAt(qx, qy);
                     if (a == null || (int) a[2] != t.dLimb) continue;
+                    float[] fl = flach(a, t);
                     float w = ((q & 1) == 1 ? wx : 1 - wx) * ((q >> 1) == 1 ? wy : 1 - wy);
-                    sc += w * (float) Math.cos(a[0]); ss += w * (float) Math.sin(a[0]); sS += w * a[1]; sw += w;
+                    sAa += w * fl[0]; sBb += w * fl[1]; sw += w;
+                    mn = Math.min(mn, fl[0]); mx = Math.max(mx, fl[0]); per = Math.min(per, fl[2]);
                 }
-                if (sw < 0.45f) continue;
-                float th = (float) Math.atan2(ss, sc), sv = sS / sw;
-                float dth = (float) Math.atan2(Math.sin(th - t.dTh), Math.cos(th - t.dTh));
-                float aa = -dth * armRadius(sv), bb = sv - t.dS;
+                if (sw < 0.45f || mx - mn > per * 0.5f) continue;
+                float aa = sAa / sw, bb = sBb / sw;
                 float X = aa * co + bb * si, Y = -aa * si + bb * co;
                 float u = X / (t.dU * t.dK) + t.dw / 2f - 0.5f, v = Y / (t.dU * t.dK) + t.dh / 2f - 0.5f;
                 if (u < 0 || v < 0 || u >= t.dw - 1 || v >= t.dh - 1) continue;
