@@ -1279,6 +1279,14 @@ public class MainActivity extends Activity {
         return satz == null ? "koerper_" + id + ".png" : "koerper_dreh_" + satz + "_" + ((frame % 12 + 12) % 12) + ".png";
     }
 
+    /** Bild in Schritten von 15 Grad (u = 2) oder 30 Grad (u = 1); ungerade Nummern sind die Zwischenbilder. */
+    static String koerperDateiH(String satz, int h, int u) {
+        int n = 12 * u;
+        h = ((h % n) + n) % n;
+        if (u == 1) return koerperDatei(null, satz, h);
+        return "koerper_dreh_" + satz + "_" + (h / 2) + (h % 2 == 1 ? "h" : "") + ".png";
+    }
+
     Bitmap koerperAsset(String datei, int sample) {
         try (java.io.InputStream in = getAssets().open(datei)) {
             android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
@@ -2080,7 +2088,8 @@ public class MainActivity extends Activity {
                     try { return ((Integer.parseInt(z[1]) % 12) + 12) % 12; } catch (Throwable t) { return 0; }
                 }
                 public Bitmap[] laden(String satz, int fr) {
-                    return new Bitmap[]{koerperAsset("koerper_uv_" + satz + "_" + fr + ".png", 1), koerperAsset("koerper_lab_" + satz + "_" + fr + ".png", 1)};
+                    String nr = (fr / 2) + (fr % 2 == 1 ? "h" : "");
+                    return new Bitmap[]{koerperAsset("koerper_uv_" + satz + "_" + nr + ".png", 1), koerperAsset("koerper_lab_" + satz + "_" + nr + ".png", 1)};
                 }
             };
             TextView[] ak = {k3d, k360, wick, kdn, tinte, kol, schrift, spieg, symm, umk, hgd, alsV, tl, zh};
@@ -2319,7 +2328,7 @@ public class MainActivity extends Activity {
                 int k = (k0 + i) % 12;
                 Bitmap o = koerperHintergrund(koerperDatei(null, satz, k), ton);
                 if (o == null) { toast("Ging nicht"); return; }
-                dv.armErsetzen(o); dv.uvErzwinge(k); dv.wickelFrame(k);
+                dv.armErsetzen(o); dv.uvErzwinge(k * 2); dv.wickelFrame(k);
                 Bitmap r = dv.rendern();
                 float f = 1920f / Math.max(r.getWidth(), r.getHeight());
                 fr[i] = f < 1f ? Bitmap.createScaledBitmap(r, Math.round(r.getWidth() * f), Math.round(r.getHeight() * f), true) : r;
@@ -2355,14 +2364,15 @@ public class MainActivity extends Activity {
 
 
     /** Ein fertig gezeichnetes Bild vom Koerper in Stellung k (mit festgeklebtem Tattoo), auf dem Hauptthread gerendert. */
-    Bitmap renderBild(final DesignView dv, String satz, int k, int ton) throws InterruptedException {
-        final Bitmap o = koerperHintergrund(koerperDatei(null, satz, k), ton);
+    Bitmap renderBild(final DesignView dv, String satz, int h, int u, int ton) throws InterruptedException {
+        final Bitmap o = koerperHintergrund(koerperDateiH(satz, h, u), ton);
         if (o == null) return null;
-        final int kk = k;
+        final int kk = h * (2 / u);
+        final float kfl = h / (float) u;
         final Bitmap[] res = new Bitmap[1];
         final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
         runOnUiThread(() -> {
-            try { dv.armErsetzen(o); dv.uvErzwinge(kk); dv.wickelFrame(kk); res[0] = dv.rendern(); }
+            try { dv.armErsetzen(o); dv.uvErzwinge(kk); dv.wickelFrame(kfl); res[0] = dv.rendern(); }
             catch (Throwable t) { res[0] = null; }
             finally { l.countDown(); }
         });
@@ -2381,18 +2391,22 @@ public class MainActivity extends Activity {
             java.util.HashMap<Integer, Bitmap> cache = new java.util.HashMap<>();
             boolean ok = true;
             final boolean dreid = dv.hatDreid();
+            final int U = (satz.equals("ganz") || satz.equals("ganz2")) ? 2 : 1;
+            int lastKa = -1;
             Bitmap rCur = null, rNext = null;
             try {
                 Paint pt = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
                 for (int st = 0; st < N && ok; st++) {
                     final float kf = k0 + st / 6f;
-                    int ka = ((int) Math.floor(kf)) % 12, kb = (ka + 1) % 12;
-                    float tt = kf - (float) Math.floor(kf);
+                    final float pos = U * kf;
+                    int ka = ((int) Math.floor(pos)) % (12 * U), kb = (ka + 1) % (12 * U);
+                    float tt = pos - (float) Math.floor(pos);
                     if (dreid) {
                         // Festgeklebtes Tattoo: zwei echte Bilder (je mit eigener Hautkarte) ueberblenden
-                        if (st % 6 == 0) {
-                            rCur = (rNext != null && st > 0) ? rNext : renderBild(dv, satz, ka, ton);
-                            rNext = renderBild(dv, satz, kb, ton);
+                        if (ka != lastKa) {
+                            rCur = (rNext != null && lastKa >= 0) ? rNext : renderBild(dv, satz, ka, U, ton);
+                            rNext = renderBild(dv, satz, kb, U, ton);
+                            lastKa = ka;
                         }
                         if (rCur == null || rNext == null) { ok = false; break; }
                         Bitmap r = rCur.copy(Bitmap.Config.ARGB_8888, true);
@@ -2411,11 +2425,11 @@ public class MainActivity extends Activity {
                     }
                     if (cache.size() > 3) cache.clear();
                     Bitmap A = cache.get(ka);
-                    if (A == null) { A = koerperHintergrund(koerperDatei(null, satz, ka), ton); cache.put(ka, A); }
+                    if (A == null) { A = koerperHintergrund(koerperDateiH(satz, ka, U), ton); cache.put(ka, A); }
                     Bitmap mix = A.copy(Bitmap.Config.ARGB_8888, true);
                     if (tt > 0.02f) {
                         Bitmap B = cache.get(kb);
-                        if (B == null) { B = koerperHintergrund(koerperDatei(null, satz, kb), ton); cache.put(kb, B); }
+                        if (B == null) { B = koerperHintergrund(koerperDateiH(satz, kb, U), ton); cache.put(kb, B); }
                         Paint pa = new Paint(Paint.FILTER_BITMAP_FLAG);
                         pa.setAlpha(Math.round(tt * 255f));
                         new Canvas(mix).drawBitmap(B, 0, 0, pa);
