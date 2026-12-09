@@ -2661,7 +2661,7 @@ public class MainActivity extends Activity {
         });
         final android.app.AlertDialog[] dlgW = new android.app.AlertDialog[1];
         if (dv.wFoto) {
-            final boolean dreh = !dv.wickelGeneigt();
+            final boolean dreh = false;   // Drehen am Foto entfaellt, das macht der 3D-Koerper
             final TextView dl = tv(this, "UM DEN ARM DREHEN", 11, GR, true);
             b.addView(dl, lp(-2, -2, 0, 4, 0, 0));
             final SeekBar sd = new SeekBar(this);
