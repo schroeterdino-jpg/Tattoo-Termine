@@ -29,7 +29,7 @@ public class DesignView extends View {
         float th0 = 0f, wLast = -1e9f, wb = 1f;
         // fest auf dem 3D-Koerper
         boolean dreid = false;
-        int dLimb, dK = 1; float dTh, dS, dRot, dU, dFk = 1f;
+        int dLimb, dK = 1; float dTh, dTv, dS, dRot, dU, dFk = 1f;
         int[] dPix, dFPix; int dw, dh;
         Bitmap dBmp; String dKey = ""; int dX0, dY0, dW2, dH2;
 
@@ -473,7 +473,7 @@ public class DesignView extends View {
 
     void merke() {
         ArrayList<Object[]> l = new ArrayList<>();
-        for (Teil t : teile) l.add(new Object[]{t, t.orig, t.anzeige, t.cx, t.cy, t.sc, t.rot, t.sw, t.gitter.clone(), t.verzerrt, t.farbe, new Object[]{t.dreid, t.dLimb, t.dK, t.dTh, t.dS, t.dRot, t.dU, t.dPix, t.dFPix, t.dw, t.dh, t.dFk}});
+        for (Teil t : teile) l.add(new Object[]{t, t.orig, t.anzeige, t.cx, t.cy, t.sc, t.rot, t.sw, t.gitter.clone(), t.verzerrt, t.farbe, new Object[]{t.dreid, t.dLimb, t.dK, t.dTh, t.dS, t.dRot, t.dU, t.dPix, t.dFPix, t.dw, t.dh, t.dFk, t.dTv}});
         stand.add(new Object[]{l, sel, new ArrayList<>(striche)});
         if (stand.size() > 30) stand.remove(0);
     }
@@ -496,7 +496,7 @@ public class DesignView extends View {
             Object[] d = (Object[]) o[11];
             t.dreid = (Boolean) d[0]; t.dLimb = (Integer) d[1]; t.dK = (Integer) d[2];
             t.dTh = (Float) d[3]; t.dS = (Float) d[4]; t.dRot = (Float) d[5]; t.dU = (Float) d[6];
-            t.dPix = (int[]) d[7]; t.dFPix = (int[]) d[8]; t.dw = (Integer) d[9]; t.dh = (Integer) d[10]; t.dFk = (Float) d[11];
+            t.dPix = (int[]) d[7]; t.dFPix = (int[]) d[8]; t.dw = (Integer) d[9]; t.dh = (Integer) d[10]; t.dFk = (Float) d[11]; t.dTv = (Float) d[12];
             t.dBmp = null; t.dKey = "";
             teile.add(t);
         }
@@ -1543,19 +1543,32 @@ public class DesignView extends View {
      *  Das Motiv wird so aufgelegt, wie man es beim Festkleben von vorn sieht (Projektion): X = R * sin(Bogen / R).
      *  Dadurch reicht es genau so weit um den Arm, wie es vorher aussah; hinter dem Horizont ist es unsichtbar. */
     private float[] flach(float[] a, Teil t) {
-        float aa, per, rr;
+        // Projektion aus der Blickrichtung beim Festkleben (dTv): das Motiv sieht dort genau so aus wie angelegt
+        float x, per, rr, de;
         if ((int) a[2] <= 2) {
-            float dth = (float) Math.atan2(Math.sin(a[0] - t.dTh), Math.cos(a[0] - t.dTh));
-            rr = armRadius(a[1]);
-            aa = -dth * rr; per = (float) (2 * Math.PI) * rr;
+            rr = armRadius(a[1]); per = (float) (2 * Math.PI) * rr;
+            de = wrapPi(a[0] - t.dTv);
+            float dc = wrapPi(t.dTh - t.dTv);
+            x = Math.abs(de) >= (float) (Math.PI / 2) ? (de < 0 ? -1e6f : 1e6f) : rr * ((float) Math.sin(de) - (float) Math.sin(dc));
         } else {
-            float d = a[0] - t.dTh, P = a[3];
-            if (d > P / 2) d -= P; else if (d < -P / 2) d += P;
-            aa = d; per = P; rr = P / (float) (2 * Math.PI);
+            float P = a[3];
+            rr = P / (float) (2 * Math.PI); per = P;
+            float d1 = a[0] - t.dTv, d2 = t.dTh - t.dTv;
+            if (d1 > P / 2) d1 -= P; else if (d1 < -P / 2) d1 += P;
+            if (d2 > P / 2) d2 -= P; else if (d2 < -P / 2) d2 += P;
+            de = d1 / rr;
+            x = Math.abs(de) >= (float) (Math.PI / 2) ? (de < 0 ? -1e6f : 1e6f) : rr * ((float) Math.sin(de) - (float) Math.sin(d2 / rr));
         }
-        float q = aa / rr;
-        float x = Math.abs(q) >= (float) (Math.PI / 2) ? (q < 0 ? -1e6f : 1e6f) : rr * (float) Math.sin(q);
-        return new float[]{x, a[1] - t.dS, per, q};
+        return new float[]{x, a[1] - t.dS, per, de};
+    }
+
+    private float wrapPeriod(float v, float r, int limb) {
+        if (limb <= 2) return wrapPi(v);
+        return Math.abs(v) > 0.2f ? 0f : v;   // Naht des Umfangs ueberspringen
+    }
+
+    private static float wrapPi(float v) {
+        return (float) Math.atan2(Math.sin(v), Math.cos(v));
     }
 
     private float sfArm() { return bildR.width() / arm.getWidth(); }
@@ -1585,6 +1598,13 @@ public class DesignView extends View {
         float dx = (float) -Math.sin(rr), dy = (float) Math.cos(rr);
         t.dRot = (float) Math.atan2(gx * dy - gy * dx, gx * dx + gy * dy);
         t.dTh = a[0]; t.dS = a[1]; t.dLimb = (int) a[2];
+        // Blickrichtung: Mitte des sichtbaren Koerperteils in dieser Zeile
+        {
+            int xl = -1, xr = -1;
+            for (int xx = 0; xx < uvW; xx++) { float[] b = uvAt(xx, uy); if (b != null && (int) b[2] == t.dLimb) { if (xl < 0) xl = xx; xr = xx; } }
+            float[] am = xl < 0 ? null : uvAt((xl + xr) / 2, uy);
+            t.dTv = am != null ? am[0] : a[0];
+        }
         t.dU = t.sc / (EINHEIT * sf) * fk; t.dFk = fk;
         dreidBacken(t);
         t.dreid = true; t.dKey = "";
@@ -1711,14 +1731,15 @@ public class DesignView extends View {
                 float fx = x0 + (i + 0.5f) / DECAL_SS - 0.5f, fy = y0 + (j + 0.5f) / DECAL_SS - 0.5f;
                 int ix = (int) Math.floor(fx), iy = (int) Math.floor(fy);
                 float wx = fx - ix, wy = fy - iy;
-                float sAa = 0, sBb = 0, sQ = 0, sw = 0, mn = 1e9f, mx = -1e9f, per = 1e9f;
+                float sAa = 0, sBb = 0, sw = 0, gmax = 0, mn = 1e9f, mx = -1e9f, per = 1e9f;
+                float[] ca = new float[4], cr = new float[4]; boolean[] cn = new boolean[4];
                 for (int q = 0; q < 4; q++) {
                     int qx = ix + (q & 1), qy = iy + (q >> 1);
                     float[] a = uvAt(qx, qy);
                     if (a == null || (int) a[2] != t.dLimb) continue;
                     float[] fl = flach(a, t);
                     float w = ((q & 1) == 1 ? wx : 1 - wx) * ((q >> 1) == 1 ? wy : 1 - wy);
-                    sAa += w * fl[0]; sBb += w * fl[1]; sw += w; sQ += w * (Math.abs(fl[0]) > 1e5f ? (fl[0] < 0 ? -1.57f : 1.57f) : fl[3]);
+                    sAa += w * fl[0]; sBb += w * fl[1]; sw += w; ca[q] = a[0]; cr[q] = (int) a[2] <= 2 ? armRadius(a[1]) : 1f; cn[q] = true;
                     mn = Math.min(mn, fl[0]); mx = Math.max(mx, fl[0]); per = Math.min(per, fl[2]);
                 }
                 if (sw < 0.45f || (mx - mn > per * 0.5f || mx > 1e5f || mn < -1e5f)) continue;
@@ -1734,10 +1755,15 @@ public class DesignView extends View {
                 }
                 int al = col >>> 24;
                 if (al == 0) continue;
-                // Zum Rand (Horizont) hin weich ausblenden
-                float gr = (float) Math.cos(Math.min(1.5f, Math.abs(sQ / sw)));
-                float sm = Math.max(0f, Math.min(1f, gr / 0.5f));
-                sm = sm * sm * (3f - 2f * sm);
+                // Zum Horizont hin weich ausblenden: je schraeger man auf die Haut schaut, desto groesser die Winkelaenderung pro Pixel
+                float sm = 1f;
+                if (cn[0] && cn[1] && cn[2]) {
+                    float d1 = Math.abs(wrapPeriod(ca[1] - ca[0], cr[0], t.dLimb)), d2 = Math.abs(wrapPeriod(ca[2] - ca[0], cr[0], t.dLimb));
+                    float dd = Math.max(d1, d2) * cr[0];
+                    float cs = dd < 1e-9f ? 1f : Math.min(1f, (2.1f / 900f) / dd);
+                    sm = Math.max(0f, Math.min(1f, (cs - 0.12f) / 0.35f));
+                    sm = sm * sm * (3f - 2f * sm);
+                }
                 al = Math.round(al * sm);
                 if (al == 0) continue;
                 int ax = Math.max(0, Math.min(aw - 1, Math.round(2 * fx + UV_PAD + 1))), ay = Math.max(0, Math.min(ah - 1, Math.round(2 * fy + UV_PAD + 1)));
