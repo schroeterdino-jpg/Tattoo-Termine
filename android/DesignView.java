@@ -29,7 +29,7 @@ public class DesignView extends View {
         float th0 = 0f, wLast = -1e9f, wb = 1f;
         // fest auf dem 3D-Koerper
         boolean dreid = false;
-        int dLimb; float dTh, dS, dRot, dU;
+        int dLimb, dK = 1; float dTh, dS, dRot, dU;
         int[] dPix, dFPix; int dw, dh;
         Bitmap dBmp; String dKey = ""; int dX0, dY0, dW2, dH2;
 
@@ -1516,9 +1516,18 @@ public class DesignView extends View {
         t.dRot = (float) Math.atan2(gx * dy - gy * dx, gx * dx + gy * dy);
         t.dTh = a[0]; t.dS = a[1]; t.dLimb = (int) a[2];
         t.dU = t.sc / (EINHEIT * sf);
-        t.dw = t.anzeige.getWidth(); t.dh = t.anzeige.getHeight();
-        t.dPix = new int[t.dw * t.dh]; t.anzeige.getPixels(t.dPix, 0, t.dw, 0, 0, t.dw, t.dh);
-        if (t.farbe != null && t.farbe.getWidth() == t.dw && t.farbe.getHeight() == t.dh) { t.dFPix = new int[t.dw * t.dh]; t.farbe.getPixels(t.dFPix, 0, t.dw, 0, 0, t.dw, t.dh); } else t.dFPix = null;
+        int ow = t.anzeige.getWidth(), oh = t.anzeige.getHeight();
+        int[] pa = new int[ow * oh]; t.anzeige.getPixels(pa, 0, ow, 0, 0, ow, oh);
+        int[] pf = null;
+        if (t.farbe != null && t.farbe.getWidth() == ow && t.farbe.getHeight() == oh) { pf = new int[ow * oh]; t.farbe.getPixels(pf, 0, ow, 0, 0, ow, oh); }
+        // Das Motiv ist viel feiner als die Hautkarte: vorher glattrechnen, sonst flimmert es
+        float pixE = 2f / EINHEIT;
+        int kf = Math.max(1, Math.round(1.5f * pixE / t.dU));
+        t.dK = kf;
+        int nw = Math.max(2, ow / kf), nh = Math.max(2, oh / kf);
+        t.dPix = kf > 1 ? runter(pa, ow, oh, kf, nw, nh) : pa;
+        t.dFPix = pf == null ? null : (kf > 1 ? runter(pf, ow, oh, kf, nw, nh) : pf);
+        t.dw = kf > 1 ? nw : ow; t.dh = kf > 1 ? nh : oh;
         t.dreid = true; t.dKey = "";
         invalidate();
         return true;
@@ -1557,7 +1566,7 @@ public class DesignView extends View {
     private void dreidZeichnen(Canvas c, Teil t) {
         if (arm == null || !uvPruefen() || t.dPix == null) return;
         float sf = sfArm();
-        String key = uvSatz + uvFrame + "|" + t.dLimb + "|" + t.dTh + "|" + t.dS + "|" + t.dRot + "|" + t.dU;
+        String key = uvSatz + uvFrame + "|" + t.dLimb + "|" + t.dTh + "|" + t.dS + "|" + t.dRot + "|" + t.dU + "|" + t.dK;
         if (t.dBmp == null || !key.equals(t.dKey)) {
             int o = (t.dLimb - 1) * 4;
             int x0 = uvBox[o], y0 = uvBox[o + 1], x1 = uvBox[o + 2], y1 = uvBox[o + 3];
@@ -1572,7 +1581,7 @@ public class DesignView extends View {
                 float dth = (float) Math.atan2(Math.sin(a[0] - t.dTh), Math.cos(a[0] - t.dTh));
                 float aa = -dth * armRadius(a[1]), bb = a[1] - t.dS;
                 float X = aa * co + bb * si, Y = -aa * si + bb * co;
-                float u = X / t.dU + t.dw / 2f - 0.5f, v = Y / t.dU + t.dh / 2f - 0.5f;
+                float u = X / (t.dU * t.dK) + t.dw / 2f - 0.5f, v = Y / (t.dU * t.dK) + t.dh / 2f - 0.5f;
                 if (u < 0 || v < 0 || u >= t.dw - 1 || v >= t.dh - 1) continue;
                 int iu = (int) u, iv = (int) v; float fu = u - iu, fv = v - iv;
                 int col = misch(t.dPix, t.dw, iu, iv, fu, fv);
@@ -1595,6 +1604,23 @@ public class DesignView extends View {
         }
         RectF d = new RectF(ux2x(t.dX0) - sf, uy2y(t.dY0) - sf, ux2x(t.dX0 + t.dW2) - sf, uy2y(t.dY0 + t.dH2) - sf);
         c.drawBitmap(t.dBmp, null, d, bp);
+    }
+
+    /** Kleinrechnen mit Mittelwert (alpha-gewichtet), k x k Bloecke werden zu einem Pixel. */
+    private static int[] runter(int[] src, int w, int h, int k, int nw, int nh) {
+        int[] out = new int[nw * nh];
+        for (int y = 0; y < nh; y++) for (int x = 0; x < nw; x++) {
+            long sa = 0, sr = 0, sg = 0, sb = 0; int n = 0;
+            for (int yy = y * k; yy < Math.min(h, y * k + k); yy++) for (int xx = x * k; xx < Math.min(w, x * k + k); xx++) {
+                int c = src[yy * w + xx]; int a = c >>> 24;
+                sa += a; sr += ((c >> 16) & 255) * a; sg += ((c >> 8) & 255) * a; sb += (c & 255) * a; n++;
+            }
+            if (n == 0 || sa == 0) continue;
+            int a = (int) (sa / n);
+            int r = (int) (sr / sa), g = (int) (sg / sa), b = (int) (sb / sa);
+            out[y * nw + x] = (a << 24) | (r << 16) | (g << 8) | b;
+        }
+        return out;
     }
 
     /** Bilinear gemischter Farbwert (nicht vormultipliziert genug fuer Rand, reicht hier). */
