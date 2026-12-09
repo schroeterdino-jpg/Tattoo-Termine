@@ -29,7 +29,7 @@ public class DesignView extends View {
         float th0 = 0f, wLast = -1e9f, wb = 1f;
         // fest auf dem 3D-Koerper
         boolean dreid = false;
-        int dLimb, dK = 1; float dTh, dS, dRot, dU;
+        int dLimb, dK = 1; float dTh, dS, dRot, dU, dFk = 1f;
         int[] dPix, dFPix; int dw, dh;
         Bitmap dBmp; String dKey = ""; int dX0, dY0, dW2, dH2;
 
@@ -473,7 +473,7 @@ public class DesignView extends View {
 
     void merke() {
         ArrayList<Object[]> l = new ArrayList<>();
-        for (Teil t : teile) l.add(new Object[]{t, t.orig, t.anzeige, t.cx, t.cy, t.sc, t.rot, t.sw, t.gitter.clone(), t.verzerrt, t.farbe, new Object[]{t.dreid, t.dLimb, t.dK, t.dTh, t.dS, t.dRot, t.dU, t.dPix, t.dFPix, t.dw, t.dh}});
+        for (Teil t : teile) l.add(new Object[]{t, t.orig, t.anzeige, t.cx, t.cy, t.sc, t.rot, t.sw, t.gitter.clone(), t.verzerrt, t.farbe, new Object[]{t.dreid, t.dLimb, t.dK, t.dTh, t.dS, t.dRot, t.dU, t.dPix, t.dFPix, t.dw, t.dh, t.dFk}});
         stand.add(new Object[]{l, sel, new ArrayList<>(striche)});
         if (stand.size() > 30) stand.remove(0);
     }
@@ -496,7 +496,7 @@ public class DesignView extends View {
             Object[] d = (Object[]) o[11];
             t.dreid = (Boolean) d[0]; t.dLimb = (Integer) d[1]; t.dK = (Integer) d[2];
             t.dTh = (Float) d[3]; t.dS = (Float) d[4]; t.dRot = (Float) d[5]; t.dU = (Float) d[6];
-            t.dPix = (int[]) d[7]; t.dFPix = (int[]) d[8]; t.dw = (Integer) d[9]; t.dh = (Integer) d[10];
+            t.dPix = (int[]) d[7]; t.dFPix = (int[]) d[8]; t.dw = (Integer) d[9]; t.dh = (Integer) d[10]; t.dFk = (Float) d[11];
             t.dBmp = null; t.dKey = "";
             teile.add(t);
         }
@@ -1516,13 +1516,15 @@ public class DesignView extends View {
         float[] sx0 = uvAt(ux - 4, uy), sx1 = uvAt(ux + 4, uy), sy0 = uvAt(ux, uy - 4), sy1 = uvAt(ux, uy + 4);
         float gx = (sx1 != null && sx0 != null) ? sx1[1] - sx0[1] : 0f, gy = (sy1 != null && sy0 != null) ? sy1[1] - sy0[1] : 0f;
         float gl = (float) Math.hypot(gx, gy);
+        // Perspektivische Verkuerzung: zeigt der Arm zum Betrachter, ist er in echt laenger als er aussieht
+        float fk = gl < 1e-6f ? 1f : Math.max(1f, Math.min(2.5f, gl / 16f * EINHEIT));
         if (gl < 1e-6f) { gx = 0f; gy = 1f; gl = 1f; }
         gx /= gl; gy /= gl;
         double rr = Math.toRadians(t.rot);
         float dx = (float) -Math.sin(rr), dy = (float) Math.cos(rr);
         t.dRot = (float) Math.atan2(gx * dy - gy * dx, gx * dx + gy * dy);
         t.dTh = a[0]; t.dS = a[1]; t.dLimb = (int) a[2];
-        t.dU = t.sc / (EINHEIT * sf);
+        t.dU = t.sc / (EINHEIT * sf) * fk; t.dFk = fk;
         int ow = t.anzeige.getWidth(), oh = t.anzeige.getHeight();
         int[] pa = new int[ow * oh]; t.anzeige.getPixels(pa, 0, ow, 0, 0, ow, oh);
         int[] pf = null;
@@ -1565,7 +1567,7 @@ public class DesignView extends View {
         float vx = (float) (gx * Math.cos(ph) - gy * Math.sin(ph)), vy = (float) (gx * Math.sin(ph) + gy * Math.cos(ph));
         t.rot = (float) Math.toDegrees(Math.atan2(-vx, vy));
         t.cx = ux2x(bx); t.cy = uy2y(by);
-        t.sc = t.dU * EINHEIT * sfArm();
+        t.sc = t.dU / t.dFk * EINHEIT * sfArm();
         t.dreid = false; t.dPix = null; t.dFPix = null; t.dBmp = null;
         invalidate();
         return true;
