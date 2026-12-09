@@ -1521,8 +1521,8 @@ public class DesignView extends View {
         int[] pf = null;
         if (t.farbe != null && t.farbe.getWidth() == ow && t.farbe.getHeight() == oh) { pf = new int[ow * oh]; t.farbe.getPixels(pf, 0, ow, 0, 0, ow, oh); }
         // Das Motiv ist viel feiner als die Hautkarte: vorher glattrechnen, sonst flimmert es
-        float pixE = 2f / EINHEIT;
-        int kf = Math.max(1, Math.round(1.5f * pixE / t.dU));
+        float pixE = 1f / EINHEIT;
+        int kf = Math.max(1, Math.round(pixE / t.dU));
         t.dK = kf;
         int nw = Math.max(2, ow / kf), nh = Math.max(2, oh / kf);
         t.dPix = kf > 1 ? runter(pa, ow, oh, kf, nw, nh) : pa;
@@ -1572,14 +1572,26 @@ public class DesignView extends View {
             int x0 = uvBox[o], y0 = uvBox[o + 1], x1 = uvBox[o + 2], y1 = uvBox[o + 3];
             if (x1 < x0 || y1 < y0) return;
             int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
-            int[] out = new int[bw * bh];
+            int ow2 = bw * 2, oh2 = bh * 2;   // volle Aufloesung des Koerperbildes
+            int[] out = new int[ow2 * oh2];
             float co = (float) Math.cos(t.dRot), si = (float) Math.sin(t.dRot);
             int aw = arm.getWidth(), ah = arm.getHeight();
-            for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
-                float[] a = uvAt(x, y);
-                if (a == null || (int) a[2] != t.dLimb) continue;
-                float dth = (float) Math.atan2(Math.sin(a[0] - t.dTh), Math.cos(a[0] - t.dTh));
-                float aa = -dth * armRadius(a[1]), bb = a[1] - t.dS;
+            for (int j = 0; j < oh2; j++) for (int i = 0; i < ow2; i++) {
+                float fx = x0 + (i - 0.5f) / 2f, fy = y0 + (j - 0.5f) / 2f;
+                int ix = (int) Math.floor(fx), iy = (int) Math.floor(fy);
+                float wx = fx - ix, wy = fy - iy;
+                float sc = 0, ss = 0, sS = 0, sw = 0;
+                for (int q = 0; q < 4; q++) {
+                    int qx = ix + (q & 1), qy = iy + (q >> 1);
+                    float[] a = uvAt(qx, qy);
+                    if (a == null || (int) a[2] != t.dLimb) continue;
+                    float w = ((q & 1) == 1 ? wx : 1 - wx) * ((q >> 1) == 1 ? wy : 1 - wy);
+                    sc += w * (float) Math.cos(a[0]); ss += w * (float) Math.sin(a[0]); sS += w * a[1]; sw += w;
+                }
+                if (sw < 0.45f) continue;
+                float th = (float) Math.atan2(ss, sc), sv = sS / sw;
+                float dth = (float) Math.atan2(Math.sin(th - t.dTh), Math.cos(th - t.dTh));
+                float aa = -dth * armRadius(sv), bb = sv - t.dS;
                 float X = aa * co + bb * si, Y = -aa * si + bb * co;
                 float u = X / (t.dU * t.dK) + t.dw / 2f - 0.5f, v = Y / (t.dU * t.dK) + t.dh / 2f - 0.5f;
                 if (u < 0 || v < 0 || u >= t.dw - 1 || v >= t.dh - 1) continue;
@@ -1591,15 +1603,15 @@ public class DesignView extends View {
                 }
                 int al = col >>> 24;
                 if (al == 0) continue;
-                int ax = Math.min(aw - 1, 2 * x + UV_PAD + 1), ay = Math.min(ah - 1, 2 * y + UV_PAD + 1);
+                int ax = Math.max(0, Math.min(aw - 1, Math.round(2 * fx + UV_PAD + 1))), ay = Math.max(0, Math.min(ah - 1, Math.round(2 * fy + UV_PAD + 1)));
                 int bp0 = arm.getPixel(ax, ay);
                 float lum = (0.3f * ((bp0 >> 16) & 255) + 0.59f * ((bp0 >> 8) & 255) + 0.11f * (bp0 & 255)) / 200f;
                 float f = Math.max(0.35f, Math.min(1.1f, lum));
                 int r = Math.min(255, Math.round(((col >> 16) & 255) * f)), g = Math.min(255, Math.round(((col >> 8) & 255) * f)), b = Math.min(255, Math.round((col & 255) * f));
-                out[(y - y0) * bw + (x - x0)] = (al << 24) | (r << 16) | (g << 8) | b;
+                out[j * ow2 + i] = (al << 24) | (r << 16) | (g << 8) | b;
             }
-            if (t.dBmp == null || t.dBmp.getWidth() != bw || t.dBmp.getHeight() != bh) t.dBmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
-            t.dBmp.setPixels(out, 0, bw, 0, 0, bw, bh);
+            if (t.dBmp == null || t.dBmp.getWidth() != ow2 || t.dBmp.getHeight() != oh2) t.dBmp = Bitmap.createBitmap(ow2, oh2, Bitmap.Config.ARGB_8888);
+            t.dBmp.setPixels(out, 0, ow2, 0, 0, ow2, oh2);
             t.dX0 = x0; t.dY0 = y0; t.dW2 = bw; t.dH2 = bh; t.dKey = key;
         }
         RectF d = new RectF(ux2x(t.dX0) - sf, uy2y(t.dY0) - sf, ux2x(t.dX0 + t.dW2) - sf, uy2y(t.dY0 + t.dH2) - sf);
