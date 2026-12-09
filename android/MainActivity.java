@@ -2074,7 +2074,7 @@ public class MainActivity extends Activity {
                     if (dv.dreidLoesen()) toast("Gelöst – du kannst das Tattoo wieder verschieben");
                     else toast("Dreh den Körper so, dass die Stelle zu sehen ist");
                 } else if (dv.aufKoerper()) toast("Festgeklebt – jetzt kannst du den Körper drehen („360° Ansicht“)");
-                else toast("Erst „Ganzer Körper“ wählen und das Tattoo auf einen Arm legen");
+                else toast("Erst „Ganzer Körper“ wählen und das Tattoo auf den Körper legen");
             });
             dv.uvLader = new DesignView.UvLader() {
                 public String satz() {
